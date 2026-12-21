@@ -11,9 +11,9 @@ Next.js (static export, Cloudflare Pages)  ──HTTPS JSON──▶  Go API (Re
                        Supabase pg_cron every minute ── POST /internal/tick (wakes Render + sends Web Push)
 ```
 
-* All business rules (late, break, OT, pay) live in **SQL** (`supabase/setup.sql`, view `v_day_calc`,
-  functions `_month_detail`, `admin_*`, `emp_*`). Go is a thin, secure HTTP layer: auth, input parsing,
-  calling SQL functions, returning their JSON, sending Web Push.
+* The database holds **tables only** (`api/migrations/`, applied by the server at startup). All business rules
+  (late, break, OT, pay, check-in, reminders) live in Go (`api/internal/payroll|attendance|schedule|auth|notify`);
+  the HTTP layer wires store + domain packages and renders the JSON below.
 * Go connects as the DB owner (`postgres`) via `DATABASE_URL`. Supabase's own REST API (anon/authenticated
   roles) must have **no access at all** to our tables/functions.
 * Time zone for all business dates/times: `Asia/Bangkok`.
@@ -105,7 +105,7 @@ ot_multiplier, ft_days_per_month, ft_hours_per_day, break_minutes, break_min_shi
 ### Internal
 | method & path | auth | behaviour |
 |---|---|---|
-| `POST /internal/tick` | header `X-Cron-Secret` must equal `app_secrets.cron_secret` (constant-time compare), else 401 | `push_claim_batch()` → send each Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID ES256, TTL 1800, Urgency high, JWT `sub` = public API URL, `aud` = endpoint origin, exp ≤ 1h) → `push_report(results, summary)`; 404/410 from push service ⇒ endpoint goes into `gone_endpoints`. Responds `{ok, sent, failed, messages}`. Must be fast when there is nothing to send (it is called every minute). |
+| `POST /internal/tick` | header `X-Cron-Secret` must equal `app_state.cron_secret` (constant-time compare), else 401 | queue due reminders (`notifications`) → claim unsent → send each Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID ES256, TTL 1800, Urgency high, JWT `sub` = public API URL, `aud` = endpoint origin, exp ≤ 1h) → record results; 404/410 from push service ⇒ endpoint goes into `gone_endpoints`. Responds `{ok, sent, failed, messages}`. Must be fast when there is nothing to send (it is called every minute). |
 
 Push payload JSON (what the service worker receives): `{ "title": "...", "body": "...", "tag": "start|end|test", "url": "./" }`.
 
@@ -114,9 +114,10 @@ Push payload JSON (what the service worker receives): `{ "title": "...", "body":
 |---|---|---|
 | `DATABASE_URL` | yes | Supabase **Session pooler** connection string (IPv4, port 5432). `sslmode=require`. |
 | `PORT` | Render sets it | listen port (default 8080) |
-| `PUBLIC_URL` | no | public base URL of the API; default `RENDER_EXTERNAL_URL` (Render sets it). Stored into `settings.api_url` at startup so pg_cron knows where to POST. |
-| `OWNER_EMAIL`, `OWNER_PASSWORD` | first deploy | if table `owners` is empty at startup, create this owner (`owner_bootstrap`). Ignored afterwards. |
+| `PUBLIC_URL` | no | public base URL of the API; default `RENDER_EXTERNAL_URL` (Render sets it). Stored into `app_state.api_url` at startup so pg_cron knows where to POST. |
+| `OWNER_EMAIL`, `OWNER_PASSWORD` | first deploy | if table `owners` is empty at startup, create this owner. Ignored afterwards (a legacy bcrypt hash of that owner is converted). |
+| `OWNER_RESET_PASSWORD` | no | `1` = overwrite the password of owner `OWNER_EMAIL` with `OWNER_PASSWORD` at start (signs out all sessions); remove after use. |
 | `ALLOWED_ORIGINS` | no | comma-separated CORS origins, default `*` |
 
-At startup the server also: ensures VAPID keys exist in `app_secrets` (generate P-256 if null, store public raw
-key as base64url and private as JWK `{kty,crv,x,y,d}`), and caches `app_secrets.cron_secret`.
+At startup the server also: ensures VAPID keys exist in `app_state` (generate P-256 if null, store public raw
+key as base64url and private as JWK `{kty,crv,x,y,d}`), and caches `app_state.cron_secret`.

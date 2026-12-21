@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,9 +15,13 @@ import (
 	"syscall"
 	"time"
 
+	"yoguruto/api/internal/auth"
 	"yoguruto/api/internal/db"
 	"yoguruto/api/internal/httpapi"
+	"yoguruto/api/internal/migrate"
+	"yoguruto/api/internal/store"
 	"yoguruto/api/internal/webpush"
+	"yoguruto/api/migrations"
 )
 
 func main() {
@@ -85,47 +90,99 @@ func run(log *slog.Logger) error {
 	}
 }
 
-// startup prepares the database: owner bootstrap, VAPID keys, public URL for pg_cron.
+// startup migrates the schema, then prepares runtime state: owner account, VAPID keys, public URL for pg_cron.
 func startup(ctx context.Context, log *slog.Logger, pool *sql.DB, publicURL string) error {
-	c, cancel := context.WithTimeout(ctx, 30*time.Second)
+	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
-	var one int
-	if err := pool.QueryRowContext(c, `select 1 from owners limit 1`).Scan(&one); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return errors.New("database schema is missing or outdated: run supabase/setup.sql first (" + err.Error() + ")")
+	if _, err := migrate.Run(c, pool, migrations.FS, log); err != nil {
+		return fmt.Errorf("database migration failed: %w", err)
 	}
+	st := store.New(pool)
 
-	if email, pw := os.Getenv("OWNER_EMAIL"), os.Getenv("OWNER_PASSWORD"); email != "" && pw != "" {
-		var created bool
-		if err := pool.QueryRowContext(c, `select owner_bootstrap($1, $2)`, email, pw).Scan(&created); err != nil {
+	if err := ensureOwner(c, log, st); err != nil {
+		return err
+	}
+	if err := ensureVAPID(c, log, st); err != nil {
+		return err
+	}
+	if publicURL != "" {
+		if err := st.SetAPIURL(c, publicURL); err != nil {
+			return err
+		}
+	} else {
+		log.Warn("PUBLIC_URL / RENDER_EXTERNAL_URL not set: app_state.api_url unchanged, pg_cron will not ping this server")
+	}
+	return nil
+}
+
+// ensureOwner creates the first owner from OWNER_EMAIL / OWNER_PASSWORD. It also re-hashes the password of an
+// owner whose stored hash is a legacy bcrypt hash, and, when OWNER_RESET_PASSWORD=1, resets the password of
+// the owner with OWNER_EMAIL (all their sessions are signed out). Remove OWNER_RESET_PASSWORD afterwards.
+func ensureOwner(ctx context.Context, log *slog.Logger, st *store.Store) error {
+	email, pw := auth.NormalizeEmail(os.Getenv("OWNER_EMAIL")), os.Getenv("OWNER_PASSWORD")
+	if email == "" || pw == "" {
+		return nil
+	}
+	if err := auth.ValidateBootstrap(email, pw); err != nil {
+		log.Warn("OWNER_EMAIL / OWNER_PASSWORD ignored: " + err.Error() + " (password needs 8+ characters)")
+		return nil
+	}
+	n, err := st.CountOwners(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		hash, err := auth.HashPassword(pw)
+		if err != nil {
+			return err
+		}
+		created, err := st.CreateOwnerIfNone(ctx, email, hash)
+		if err != nil {
 			return err
 		}
 		if created {
 			log.Info("owner account created from OWNER_EMAIL / OWNER_PASSWORD")
 		}
+		return nil
 	}
-
-	if err := ensureVAPID(c, log, pool); err != nil {
+	o, err := st.FindOwnerByEmail(ctx, email)
+	if errors.Is(err, store.ErrNotFound) {
+		if os.Getenv("OWNER_RESET_PASSWORD") == "1" {
+			log.Warn("OWNER_RESET_PASSWORD=1 but no owner has OWNER_EMAIL: nothing reset")
+		}
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-
-	if publicURL != "" {
-		if _, err := pool.ExecContext(c, `update settings set api_url = $1 where id = 1 and api_url is distinct from $1`, publicURL); err != nil {
-			return err
-		}
+	reset := os.Getenv("OWNER_RESET_PASSWORD") == "1"
+	if !reset && !auth.IsLegacyHash(o.PasswordHash) {
+		return nil
+	}
+	hash, err := auth.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	signOutAll := ""
+	if err := st.SetOwnerPasswordHash(ctx, o.ID, hash, &signOutAll); err != nil {
+		return err
+	}
+	if reset {
+		log.Warn("owner password reset from OWNER_PASSWORD (OWNER_RESET_PASSWORD=1): remove that variable now")
 	} else {
-		log.Warn("PUBLIC_URL / RENDER_EXTERNAL_URL not set: settings.api_url unchanged, pg_cron will not ping this server")
+		log.Info("owner password re-hashed from OWNER_PASSWORD (legacy hash upgrade)")
 	}
 	return nil
 }
 
 // ensureVAPID generates the Web Push VAPID key pair on first start.
-func ensureVAPID(ctx context.Context, log *slog.Logger, pool *sql.DB) error {
-	var pub sql.NullString
-	if err := pool.QueryRowContext(ctx, `select vapid_public from app_secrets where id = 1`).Scan(&pub); err != nil {
+func ensureVAPID(ctx context.Context, log *slog.Logger, st *store.Store) error {
+	as, err := st.GetAppState(ctx)
+	if err != nil {
 		return err
 	}
-	if pub.Valid && pub.String != "" {
+	if as.VAPIDPublic != nil && *as.VAPIDPublic != "" {
 		return nil
 	}
 	public, jwk, err := webpush.GenerateVAPID()
@@ -133,13 +190,14 @@ func ensureVAPID(ctx context.Context, log *slog.Logger, pool *sql.DB) error {
 		return err
 	}
 	jwkJSON, _ := json.Marshal(jwk)
-	// "and vapid_public is null" makes this safe if two instances start at once.
-	if _, err := pool.ExecContext(ctx,
-		`update app_secrets set vapid_public = $1, vapid_private_jwk = $2::jsonb where id = 1 and vapid_public is null`,
-		public, string(jwkJSON)); err != nil {
+	// SetVAPIDIfAbsent is safe if two instances start at once.
+	stored, err := st.SetVAPIDIfAbsent(ctx, public, jwkJSON)
+	if err != nil {
 		return err
 	}
-	log.Info("generated VAPID keys")
+	if stored {
+		log.Info("generated VAPID keys")
+	}
 	return nil
 }
 

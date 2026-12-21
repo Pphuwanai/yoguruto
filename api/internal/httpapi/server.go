@@ -1,6 +1,6 @@
-// Package httpapi is the thin HTTP layer in front of the SQL functions in supabase/setup.sql.
-// All business logic and all JSON shapes come from Postgres; Go only authenticates,
-// parses input, calls the function and streams the JSON back.
+// Package httpapi is the HTTP layer: it authenticates, parses input, calls the store and the domain
+// packages (payroll, attendance, auth, schedule, notify) and renders the JSON documented in docs/API.md.
+// The database holds tables only.
 package httpapi
 
 import (
@@ -10,13 +10,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
+
+	"yoguruto/api/internal/store"
 )
 
 const maxBody = 64 << 10 // 64 KB
@@ -33,6 +34,7 @@ type Config struct {
 // Server holds dependencies of all handlers.
 type Server struct {
 	db        *sql.DB
+	st        *store.Store
 	log       *slog.Logger
 	origins   []string
 	anyOrigin bool
@@ -42,11 +44,14 @@ type Server struct {
 	secretMu      sync.Mutex
 	cronSecret    string
 	secretChecked time.Time
+
+	pruneMu   sync.Mutex
+	lastPrune time.Time
 }
 
 // New creates the server and loads the cron secret from the database.
 func New(cfg Config) (*Server, error) {
-	s := &Server{db: cfg.DB, log: cfg.Log, publicURL: cfg.PublicURL}
+	s := &Server{db: cfg.DB, st: store.New(cfg.DB), log: cfg.Log, publicURL: cfg.PublicURL}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -73,12 +78,12 @@ func New(cfg Config) (*Server, error) {
 func (s *Server) refreshCronSecret(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var secret string
-	if err := s.db.QueryRowContext(ctx, `select cron_secret from app_secrets where id = 1`).Scan(&secret); err != nil {
+	as, err := s.st.GetAppState(ctx)
+	if err != nil {
 		return err
 	}
 	s.secretMu.Lock()
-	s.cronSecret, s.secretChecked = secret, time.Now()
+	s.cronSecret, s.secretChecked = as.CronSecret, time.Now()
 	s.secretMu.Unlock()
 	return nil
 }
@@ -88,7 +93,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", s.healthz)
-	mux.HandleFunc("GET /api/vapid-public-key", s.public(`select json_build_object('key', get_vapid_public_key())`))
+	mux.HandleFunc("GET /api/vapid-public-key", s.vapidKey)
 
 	// employee (device token)
 	mux.HandleFunc("POST /api/employee/activate", s.emp(s.empActivate))
@@ -238,20 +243,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	writeRaw(w, status, b)
 }
 
-// queryJSON runs a query returning a single json column and returns its raw bytes.
-func (s *Server) queryJSON(ctx context.Context, query string, args ...any) ([]byte, error) {
-	var raw []byte
-	if err := s.db.QueryRowContext(ctx, query, args...).Scan(&raw); err != nil {
-		return nil, err
-	}
-	return raw, nil
-}
-
-func (s *Server) exec(ctx context.Context, query string, args ...any) error {
-	_, err := s.db.ExecContext(ctx, query, args...)
-	return err
-}
-
 var okJSON = []byte(`{"ok":true}`)
 
 func bearer(r *http.Request) string {
@@ -269,21 +260,10 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
-// rawObject reads a JSON object body and returns it verbatim (it is passed to SQL as jsonb).
-func rawObject(r *http.Request) (string, error) {
-	var m map[string]json.RawMessage
-	b, err := io.ReadAll(r.Body)
-	if err != nil || json.Unmarshal(b, &m) != nil || m == nil {
-		return "", errBadBody
-	}
-	return string(b), nil
-}
-
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	var one int
-	if err := s.db.QueryRowContext(ctx, `select 1`).Scan(&one); err != nil {
+	if err := s.st.Ping(ctx); err != nil {
 		s.log.Error("healthz: db unreachable", "err", err.Error())
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false})
 		return
@@ -291,18 +271,15 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	writeRaw(w, 200, okJSON)
 }
 
-// public serves a fixed no-argument query.
-func (s *Server) public(query string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		raw, err := s.queryJSON(ctx, query)
-		if err != nil {
-			s.fail(w, r, err, false)
-			return
-		}
-		writeRaw(w, 200, raw)
+func (s *Server) vapidKey(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	as, err := s.st.GetAppState(ctx)
+	if err != nil {
+		s.fail(w, r, err, false)
+		return
 	}
+	writeJSON(w, 200, map[string]any{"key": as.VAPIDPublic})
 }
 
 // fail writes the error response. emp selects the employee envelope ({ok:false,error}).

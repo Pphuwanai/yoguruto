@@ -57,10 +57,7 @@ def psql(args):
 def setup_db():
     psql(["-c", f"drop database if exists {DB}", "-c", f"create database {DB}"])
     psql(["-d", DB, "-v", "ON_ERROR_STOP=1", "-q", "-f", os.path.join(ROOT, "test", "stub.sql")])
-    sql = "".join(l for l in open(os.path.join(ROOT, "supabase", "setup.sql"), encoding="utf-8") if "@supabase-only" not in l)
-    p = subprocess.run(["psql", "-h", "/tmp", "-U", "postgres", "-d", DB, "-v", "ON_ERROR_STOP=1", "-q"], input=sql, capture_output=True, text=True)
-    if p.returncode != 0:
-        sys.exit("setup.sql failed: " + p.stderr[-800:])
+    # the Go server migrates the schema on start
 
 
 def start_api():

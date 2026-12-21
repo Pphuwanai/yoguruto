@@ -8,6 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"yoguruto/api/internal/auth"
+	"yoguruto/api/internal/notify"
+	"yoguruto/api/internal/payroll"
+	"yoguruto/api/internal/schedule"
+	"yoguruto/api/internal/store"
 	"yoguruto/api/internal/webpush"
 )
 
@@ -73,8 +78,8 @@ func (s *Server) checkCronSecret(ctx context.Context, got string) bool {
 	return false
 }
 
-// tick is called every minute by pg_cron (via pg_net). It keeps the free server awake and
-// sends the Web Push messages that cron_tick() queued in notify_outbox.
+// tick is called every minute by pg_cron (via pg_net). It keeps the free server awake, queues the due
+// start/end reminders (unique key employee+date+kind prevents duplicates) and sends the queued Web Push messages.
 func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
@@ -82,33 +87,113 @@ func (s *Server) tick(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, unauthorized)
 		return
 	}
-	raw, err := s.queryJSON(ctx, `select push_claim_batch()`)
+	now := time.Now()
+	if err := s.queueReminders(ctx, now); err != nil {
+		s.fail(w, r, err, false)
+		return
+	}
+	if err := s.st.RecordTick(ctx, now); err != nil {
+		s.fail(w, r, err, false)
+		return
+	}
+	s.maybePrune(ctx, now)
+
+	out, err := s.st.ClaimNotifications(ctx, now, now.Add(-notify.ClaimFreshness), 200)
 	if err != nil {
 		s.fail(w, r, err, false)
 		return
 	}
-	var batch pushBatch
-	if err := json.Unmarshal(raw, &batch); err != nil {
+	if len(out) == 0 { // the common case: nothing to do, answer fast
+		writeJSON(w, 200, map[string]any{"ok": true, "sent": 0, "failed": 0, "messages": 0})
+		return
+	}
+	as, err := s.st.GetAppState(ctx)
+	if err != nil {
 		s.fail(w, r, err, false)
 		return
 	}
-	if len(batch.Messages) == 0 { // the common case: nothing to do, answer fast
-		writeJSON(w, 200, map[string]any{"ok": true, "sent": 0, "failed": 0, "messages": 0})
-		return
+	batch := pushBatch{VAPIDPublic: deref(as.VAPIDPublic), VAPIDPrivateJWK: as.VAPIDPrivateJWK}
+	for _, o := range out {
+		subs := make([]webpush.Subscription, 0, len(o.Subs))
+		for _, x := range o.Subs {
+			subs = append(subs, webpush.Subscription{Endpoint: x.Endpoint, P256dh: x.P256dh, Auth: x.Auth})
+		}
+		batch.Messages = append(batch.Messages, pushMessage{OutboxID: o.ID, Kind: o.Kind, Title: o.Title, Body: o.Body, Subs: subs})
 	}
 
 	results, sent, failed := s.sendBatch(ctx, &batch)
 	summary := fmt.Sprintf("ส่งสำเร็จ %d ไม่สำเร็จ %d", sent, failed)
-	rep, _ := json.Marshal(results)
 	// Report with a fresh context: the claimed messages must be recorded even if ctx is nearly spent.
 	rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer rcancel()
-	if err := s.exec(rctx, `select push_report($1::jsonb, $2)`, string(rep), summary); err != nil {
+	var gone []string
+	for _, res := range results {
+		if err := s.st.ReportNotification(rctx, res.OutboxID, res.Result); err != nil {
+			s.fail(w, r, err, false)
+			return
+		}
+		gone = append(gone, res.GoneEndpoints...)
+	}
+	if err := s.st.DeleteSubscriptions(rctx, gone); err != nil {
+		s.fail(w, r, err, false)
+		return
+	}
+	if err := s.st.RecordPush(rctx, time.Now(), summary); err != nil {
 		s.fail(w, r, err, false)
 		return
 	}
 	s.log.Info("push batch", "messages", len(batch.Messages), "sent", sent, "failed", failed)
 	writeJSON(w, 200, map[string]any{"ok": true, "sent": sent, "failed": failed, "messages": len(batch.Messages)})
+}
+
+// queueReminders inserts the start / end reminders that are due now.
+func (s *Server) queueReminders(ctx context.Context, now time.Time) error {
+	st, err := s.st.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	today := schedule.Today(now)
+	recs, err := s.st.ListDayRecords(ctx, schedule.FormatDate(schedule.AddDays(today, -1)), schedule.FormatDate(schedule.AddDays(today, 1)), nil)
+	if err != nil {
+		return err
+	}
+	ps := pSettings(st)
+	var shifts []notify.ShiftInfo
+	var atts []notify.AttInfo
+	for _, rec := range recs {
+		date := mustDate(rec.WorkDate)
+		if rec.Shift != nil {
+			shifts = append(shifts, notify.ShiftInfo{EmployeeID: rec.Employee.ID, Active: rec.Employee.Active, WorkDate: date,
+				Start: mustClock(rec.Shift.StartTime), End: mustClock(rec.Shift.EndTime), BranchName: deref(rec.Shift.BranchName),
+				CheckedIn: rec.Att != nil})
+		}
+		if rec.Att != nil {
+			atts = append(atts, notify.AttInfo{EmployeeID: rec.Employee.ID, Active: rec.Employee.Active, WorkDate: date,
+				Status: rec.Att.Status, EndTS: payroll.ExpectedEnd(rec.Att.CheckInAt, date, pShift(rec.Shift), ps)})
+		}
+	}
+	for _, rem := range notify.Due(now, st.NotifyBeforeMinutes, shifts, atts, nil) {
+		d := rem.WorkDate
+		if _, err := s.st.InsertNotification(ctx, store.Notification{EmployeeID: rem.EmployeeID, WorkDate: &d, Kind: rem.Kind,
+			Title: rem.Title, Body: rem.Body}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// maybePrune removes old housekeeping rows at most once an hour.
+func (s *Server) maybePrune(ctx context.Context, now time.Time) {
+	s.pruneMu.Lock()
+	if now.Sub(s.lastPrune) < time.Hour {
+		s.pruneMu.Unlock()
+		return
+	}
+	s.lastPrune = now
+	s.pruneMu.Unlock()
+	if err := s.st.Prune(ctx, now, auth.PurgeBefore(now), notify.RetentionBefore(now)); err != nil {
+		s.log.Error("prune failed", "err", err.Error())
+	}
 }
 
 // sendBatch delivers every message to every subscription (bounded concurrency).

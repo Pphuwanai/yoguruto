@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/lib/pq"
+
+	"yoguruto/api/internal/store"
 )
 
 const (
@@ -28,6 +30,10 @@ func classify(err error) (status int, msg string, internal bool) {
 	var ae *apiError
 	if errors.As(err, &ae) {
 		return ae.Status, ae.Msg, false
+	}
+	switch {
+	case errors.Is(err, store.ErrInvalid), errors.Is(err, store.ErrConflict):
+		return 400, msgInvalid, false
 	}
 	var pe *pq.Error
 	if errors.As(err, &pe) {

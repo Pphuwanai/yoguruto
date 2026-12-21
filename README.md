@@ -9,8 +9,8 @@
 |---|---|
 | `frontend/` | Next.js (static export) → Cloudflare Pages |
 | `api/` | Go API (stdlib + lib/pq) → Render |
-| `supabase/setup.sql` | ฐานข้อมูลทั้งหมด รวมสูตรคำนวณและตัวตั้งเวลา → Supabase |
+| `api/migrations/` | โครงสร้างฐานข้อมูล (ตารางล้วน) รันอัตโนมัติตอน API เริ่มทำงาน → Supabase (`supabase/README.md`) |
 | `docs/` | `DEPLOY.md` คู่มือติดตั้ง · `API.md` สัญญา API · `RULES.md` กติกาคำนวณ |
-| `test/` | ทดสอบฐานข้อมูล, API และเบราว์เซอร์ (Playwright) |
+| `test/` | ทดสอบ API และเบราว์เซอร์ (Playwright) · ทดสอบหน่วยอยู่ใน `api/**/*_test.go` |
 
 เริ่มติดตั้ง: อ่าน [docs/DEPLOY.md](docs/DEPLOY.md)

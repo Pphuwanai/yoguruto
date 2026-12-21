@@ -4,7 +4,7 @@
   python3 test/test_api.py            # builds api/cmd/server, resets the test DB, starts the server on :8080
 
 Env: TEST_DSN (psycopg2 dsn, default "host=/tmp dbname=yt user=postgres"), API_PORT (default 8080).
-The DB must already contain supabase/setup.sql (see api/README.md). All data in it is wiped.
+The test DB is dropped and re-created (with test/stub.sql: roles, fake pg_cron/pg_net); the server migrates it on start.
 """
 import base64, datetime as dt, http.server, json, os, re, signal, socket, subprocess, sys, tempfile, threading, time
 import psycopg2, requests
@@ -96,22 +96,32 @@ def stop():
 
 
 # ------------------------------------------------------------------ reset + start
-db("""truncate public.notify_outbox, public.push_subscriptions, public.checkin_requests, public.attendance, public.shifts,
-      public.devices, public.employees, public.pin_attempts, public.owner_sessions, public.owner_login_attempts,
-      public.owners restart identity cascade""")
-db("update public.app_secrets set vapid_public=null, vapid_private_jwk=null")
-db("""update public.settings set shop_name='Yoguruto', grace_minutes=0, notify_before_minutes=30, standard_minutes=540,
-      ot_multiplier=1.5, ft_days_per_month=30, ft_hours_per_day=8, break_minutes=60, break_min_shift_minutes=360,
-      api_url=null, last_cron_at=null, last_push_at=null, last_push_result=null""")
+def fresh_db():
+    """Drop + create the test database and load the Supabase stub; the Go server runs the migrations."""
+    name = re.search(r"dbname=(\S+)", DSN).group(1)
+    admin = re.sub(r"dbname=\S+", "dbname=postgres", DSN)
+    c = psycopg2.connect(admin)
+    c.autocommit = True
+    cur = c.cursor()
+    cur.execute(f'drop database if exists "{name}" with (force)')
+    cur.execute(f'create database "{name}"')
+    c.close()
+    c = psycopg2.connect(DSN)
+    c.autocommit = True
+    c.cursor().execute(open(os.path.join(ROOT, "test", "stub.sql"), encoding="utf-8").read())
+    c.close()
+
+
+fresh_db()
 binary = build()
 start(binary)
 print("server started on", BASE)
 
 # ------------------------------------------------------------------ startup effects
 check("startup: owner bootstrapped (email lower-cased)", db("select email from public.owners") == OWNER_EMAIL.lower())
-vp = db("select vapid_public from public.app_secrets")
+vp = db("select vapid_public from public.app_state")
 check("startup: VAPID key generated (65-byte key)", vp and len(base64.urlsafe_b64decode(vp + "==")) == 65, vp)
-check("startup: settings.api_url = PUBLIC_URL without trailing slash", db("select api_url from public.settings") == PUBLIC_URL)
+check("startup: settings.api_url = PUBLIC_URL without trailing slash", db("select api_url from public.app_state") == PUBLIC_URL)
 st, j, r = call("GET", "/healthz")
 check("GET /healthz", st == 200 and j == {"ok": True})
 st, j, r = call("GET", "/api/vapid-public-key")
@@ -273,7 +283,7 @@ for m, p in [("POST", "/api/employee/check-in"), ("POST", "/api/employee/forgot"
     check(f"{m} {p} bad token -> device_revoked", st == 200 and j == {"ok": False, "error": "device_revoked"}, (st, j))
 
 # ------------------------------------------------------------------ check-in
-TODAY = db("select public.bkk_today()")
+TODAY = db("select (now() at time zone 'Asia/Bangkok')::date")
 st, j, _ = A("PUT", "/api/admin/shifts", {"employee_id": E_A, "date": str(TODAY), "start": "00:00", "end": "23:59", "branch_id": BR})
 check("PUT shift -> {ok:true}", st == 200 and j == {"ok": True}, (st, j))
 st, j, _ = call("POST", "/api/employee/check-in", TK_A, {"lat": 13.7800, "lng": 100.5018, "accuracy": 12})
@@ -419,8 +429,8 @@ st, j, _ = call("POST", "/api/employee/push", TK_A, {"endpoint": "https://push.e
 check("push save -> {ok:true}", st == 200 and j == {"ok": True}, j)
 check("emp me push_enabled", call("GET", "/api/employee/me", TK_A)[1]["push_enabled"] is True)
 st, j, _ = call("POST", "/api/employee/push/test", TK_A)
-check("push/test -> outbox", j == {"ok": True} and db("select count(*) from public.notify_outbox where kind='test'") == 1)
-db("delete from public.notify_outbox")
+check("push/test -> outbox", j == {"ok": True} and db("select count(*) from public.notifications where kind='test'") == 1)
+db("delete from public.notifications")
 db("delete from public.push_subscriptions")
 
 # ------------------------------------------------------------------ status + revoke
@@ -445,7 +455,7 @@ _, _, r = call("POST", "/api/admin/me", headers={"Origin": "https://app.example"
 check("CORS header on 401/405 errors too", r.headers.get("Access-Control-Allow-Origin") == "*")
 
 # ------------------------------------------------------------------ /internal/tick
-secret = db("select cron_secret from public.app_secrets")
+secret = db("select cron_secret from public.app_state")
 st, j, _ = call("POST", "/internal/tick")
 check("tick without secret -> 401", st == 401)
 st, j, _ = call("POST", "/internal/tick", headers={"X-Cron-Secret": "wrong"})
@@ -460,9 +470,9 @@ check("tick is fast when idle (5 calls < 1 s)", time.time() - t0 < 1.0, time.tim
 
 # pg_cron -> Go: cron_tick() must queue an HTTP call that our server accepts
 db("delete from net.calls")
-db("select public.cron_tick()")
+db(db("select command from cron.jobs where name = 'yoguruto-tick'"))  # the single pg_cron job (plain SELECT net.http_post)
 call_row = db("select url, headers from net.calls", one=False)
-check("cron_tick posts to <api_url>/internal/tick with secret", len(call_row) == 1 and call_row[0][0] == PUBLIC_URL + "/internal/tick"
+check("cron job posts to <api_url>/internal/tick with secret", len(call_row) == 1 and call_row[0][0] == PUBLIC_URL + "/internal/tick"
       and call_row[0][1]["X-Cron-Secret"] == secret, call_row)
 st, j, _ = call("POST", "/internal/tick", headers=call_row[0][1])
 check("tick accepts the exact headers pg_net sends", st == 200 and j["ok"] is True)
@@ -494,8 +504,8 @@ for path in ("/ok", "/gone"):
     db("insert into public.push_subscriptions (device_id, employee_id, endpoint, p256dh, auth) values (%s,%s,%s,%s,%s)",
        (dev, E_A, f"http://127.0.0.1:{PP}{path}", b64u(ua_pub), b64u(auth)))
 # message 1: employee A has two subscriptions (one ok, one gone); message 2: employee B has none
-db("insert into public.notify_outbox (employee_id, kind, title, body) values (%s,'start','อีก 30 นาทีเข้างาน','กะวันนี้ 10:00–19:00 น. อย่าลืมเช็คอินนะ')", (E_A,))
-db("insert into public.notify_outbox (employee_id, kind, title, body) values (%s,'end','x','y')", (E_B,))
+db("insert into public.notifications (employee_id, work_date, kind, title, body) values (%s,%s,'start','อีก 30 นาทีเข้างาน','กะวันนี้ 10:00–19:00 น. อย่าลืมเช็คอินนะ')", (E_A, TODAY))
+db("insert into public.notifications (employee_id, work_date, kind, title, body) values (%s,%s,'end','x','y')", (E_B, TODAY))
 st, j, _ = call("POST", "/internal/tick", headers={"X-Cron-Secret": secret})
 check("tick sends: {ok, sent:1, failed:1, messages:2}", st == 200 and j == {"ok": True, "sent": 1, "failed": 1, "messages": 2}, j)
 ok = [x for x in received if x[0] == "/ok"]
@@ -512,11 +522,11 @@ json.dump(cases, cf)
 cf.close()
 out = subprocess.run(["node", os.path.join(ROOT, "test", "ece_check.mjs"), cf.name], capture_output=True, text=True)
 check("http_ece (Node reference) decrypts the payload; VAPID JWT verifies", out.returncode == 0 and out.stdout.startswith("OK 2"), out.stdout + out.stderr)
-res = db("select kind, sent_at is not null, result from public.notify_outbox order by id", one=False)
+res = db("select kind, sent_at is not null, result from public.notifications order by id", one=False)
 check("outbox results recorded", res[0][1] and res[0][2].count("201") == 1 and "410 gone" in res[0][2] and res[1][2] == "no_subscription", res)
 check("gone endpoint (410) removed, good one kept", db("select count(*) from public.push_subscriptions") == 1
       and db("select endpoint from public.push_subscriptions").endswith("/ok"))
-check("push_report: last_push_result", db("select last_push_result from public.settings") == "ส่งสำเร็จ 1 ไม่สำเร็จ 1")
+check("push_report: last_push_result", db("select last_push_result from public.app_state") == "ส่งสำเร็จ 1 ไม่สำเร็จ 1")
 n0 = len(received)
 st, j, _ = call("POST", "/internal/tick", headers={"X-Cron-Secret": secret})
 check("claimed messages are not sent twice", j["messages"] == 0 and len(received) == n0)
@@ -528,13 +538,13 @@ received.clear()
 st, j, _ = call("POST", "/internal/tick", headers={"X-Cron-Secret": secret})
 check("tick delivers the test notification", j["sent"] == 1 and j["failed"] == 0 and len(received) == 1, (j, received))
 # no VAPID keys -> reported, nothing crashes
-db("insert into public.notify_outbox (employee_id, kind, title, body) values (%s,'test','t','b')", (E_A,))
-saved = db("select vapid_private_jwk::text from public.app_secrets")
-db("update public.app_secrets set vapid_private_jwk = null")
+db("insert into public.notifications (employee_id, kind, title, body) values (%s,'test','t','b')", (E_A,))
+saved = db("select vapid_private_jwk::text from public.app_state")
+db("update public.app_state set vapid_private_jwk = null")
 st, j, _ = call("POST", "/internal/tick", headers={"X-Cron-Secret": secret})
 check("tick without VAPID private key -> failed, result no_vapid_keys", st == 200 and j["failed"] == 1 and
-      db("select result from public.notify_outbox order by id desc limit 1") == "no_vapid_keys", j)
-db("update public.app_secrets set vapid_private_jwk = %s::jsonb", (saved,))
+      db("select result from public.notifications order by id desc limit 1") == "no_vapid_keys", j)
+db("update public.app_state set vapid_private_jwk = %s::jsonb", (saved,))
 # secret rotation picked up after the refresh interval is not required here; unknown secrets stay rejected
 check("old/unknown secret still rejected", call("POST", "/internal/tick", headers={"X-Cron-Secret": secret + "x"})[0] == 401)
 srv.shutdown()
@@ -549,14 +559,14 @@ check("graceful shutdown on SIGTERM (exit 0, logged)", rc == 0 and "shutting dow
 
 # ------------------------------------------------------------------ CORS with a fixed origin list + restart reuses state
 start(binary, ALLOWED_ORIGINS="https://app.example, https://other.example", PUBLIC_URL="https://api.example.com")
-check("restart: owner not re-created, VAPID kept", db("select count(*) from public.owners") == 1 and db("select vapid_public from public.app_secrets") == vp)
-check("restart: api_url updated from PUBLIC_URL", db("select api_url from public.settings") == "https://api.example.com")
+check("restart: owner not re-created, VAPID kept", db("select count(*) from public.owners") == 1 and db("select vapid_public from public.app_state") == vp)
+check("restart: api_url updated from PUBLIC_URL", db("select api_url from public.app_state") == "https://api.example.com")
 _, _, r = call("OPTIONS", "/api/employee/me", headers={"Origin": "https://app.example", "Access-Control-Request-Method": "GET"})
 check("allowed origin echoed with Vary", r.status_code == 204 and r.headers["Access-Control-Allow-Origin"] == "https://app.example" and "Origin" in r.headers["Vary"], dict(r.headers))
 _, _, r = call("GET", "/api/vapid-public-key", headers={"Origin": "https://evil.example"})
 check("disallowed origin gets no CORS header", "Access-Control-Allow-Origin" not in r.headers)
 stop()
-db("update public.settings set api_url = null")
+db("update public.app_state set api_url = null")
 
 print()
 print(f"{N} checks, " + ("all passed ✅" if not FAILS else f"{len(FAILS)} FAILED:\n" + "\n".join(FAILS)))
