@@ -35,7 +35,7 @@ export function ViewSettings() {
       <h2 className="sec">สถานะระบบ</h2>
       <dl className="kv">
         <dt>ตัวตั้งเวลา (ทุก 1 นาที)</dt><dd>{cronOk ? <><span className="chip ok">ทำงานปกติ</span> ล่าสุด {timeHM(ss.last_cron_at!)}</>
-          : <><span className="chip bad">ไม่ทำงาน</span> ตรวจว่าเปิด Cron ใน Supabase (Integrations &gt; Cron) และรัน setup.sql แล้ว และ API ที่ Render ตอบ /healthz ได้</>}</dd>
+          : <><span className="chip bad">ไม่ทำงาน</span> ตรวจว่าเปิด Cron และ pg_net ใน Supabase แล้ว จากนั้นรีสตาร์ตบริการบน Render (ระบบสร้างตัวตั้งเวลาให้เองตอนเริ่ม) และ API ตอบ /healthz ได้</>}</dd>
         <dt>ส่งแจ้งเตือนล่าสุด</dt><dd>{ss.last_push_at ? `${dmTime(ss.last_push_at)} · ${ss.last_push_result || ""}` : "ยังไม่เคยส่ง"}</dd>
         <dt>คีย์แจ้งเตือน</dt><dd>{ss.has_vapid ? <span className="chip ok">พร้อม</span> : <><span className="chip bad">ยังไม่มี</span> เซิร์ฟเวอร์ยังไม่ได้สร้างคีย์ ลองรีสตาร์ต API</>}</dd>
         <dt>ที่อยู่ API</dt><dd style={{ wordBreak: "break-all" }}>{ss.api_url || "ยังไม่ได้ตั้งค่า"}</dd>

@@ -187,6 +187,10 @@ def run(browser):
     owner.click("button:has-text('เสร็จแล้ว')")
     owner.wait_for_selector(f"tr:has-text('{NAME}') [data-pin]")
     emp_id = owner.locator(f"tr:has-text('{NAME}') [data-pin]").get_attribute("data-pin")
+    try:
+        owner.wait_for_selector(f"tr:has-text('{NAME}'):has-text('รอใส่ PIN')", timeout=15000)
+    except Exception:
+        pass
     check("employee listed with 'รอใส่ PIN'", "รอใส่ PIN" in owner.locator(f"tr:has-text('{NAME}')").inner_text())
 
     # shifts: yesterday 10:00-19:00 (for the forgot request), today ~now
@@ -386,8 +390,11 @@ def run(browser):
     # rate limit (soft: threshold is backend-defined)
     got429 = False
     for i in range(15):
-        owner.fill("#email", OWNER_EMAIL); owner.fill("#pw", f"bad-{i}"); owner.click("#loginBtn")
+        owner.fill("#email", OWNER_EMAIL); owner.fill("#pw", f"bad-{i}")
+        with owner.expect_response(lambda r: "/api/admin/login" in r.url):
+            owner.click("#loginBtn")
         owner.wait_for_selector(".notice.bad")
+        owner.wait_for_timeout(150)
         if "รอ 15 นาที" in text(owner):
             got429 = True
             break
