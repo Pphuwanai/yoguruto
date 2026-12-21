@@ -47,22 +47,25 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, **kw)
 
 
-def psql(args):
-    r = subprocess.run(["psql", "-h", "/tmp", "-U", "postgres", *args], capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit("psql failed: " + r.stderr)
-    return r.stdout
+PG = os.environ.get("E2E_PG_DSN", "host=/tmp user=postgres")  # e.g. "host=localhost port=5433 user=postgres password=postgres"
 
 
 def setup_db():
-    psql(["-c", f"drop database if exists {DB}", "-c", f"create database {DB}"])
-    psql(["-d", DB, "-v", "ON_ERROR_STOP=1", "-q", "-f", os.path.join(ROOT, "test", "stub.sql")])
+    import psycopg2
+    c = psycopg2.connect(PG + " dbname=postgres"); c.autocommit = True
+    cur = c.cursor()
+    cur.execute(f"drop database if exists {DB} with (force)")
+    cur.execute(f"create database {DB}")
+    c.close()
+    c = psycopg2.connect(PG + f" dbname={DB}"); c.autocommit = True
+    c.cursor().execute(open(os.path.join(ROOT, "test", "stub.sql"), encoding="utf-8").read())
+    c.close()
     # the Go server migrates the schema on start
 
 
 def start_api():
     """Build (api/READY step 1) and start the Go API on :8091 against DB yt_e2e."""
-    env = dict(os.environ, DATABASE_URL=f"host=/tmp dbname={DB} user=postgres sslmode=disable", PORT=str(API_PORT),
+    env = dict(os.environ, DATABASE_URL=f"{PG} dbname={DB} sslmode=disable", PORT=str(API_PORT),
                OWNER_EMAIL=OWNER_EMAIL, OWNER_PASSWORD=OWNER_PW, PUBLIC_URL=API, ALLOWED_ORIGINS="*",
                NO_PROXY="localhost,127.0.0.1", no_proxy="localhost,127.0.0.1")
     if os.environ.get("API_CMD"):
