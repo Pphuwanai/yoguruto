@@ -1,0 +1,181 @@
+// Package notify decides which Web Push reminders are due and what they say
+// (ported from the SQL cron_tick). Sending stays in internal/webpush; storing
+// the notifications rows (unique on employee_id, work_date, kind) stays in
+// the store. This package is pure.
+//
+// Reminders:
+//   - "start": shift starts within the next N minutes (window [start-N, start))
+//     and the employee has not checked in; shift dates today-1..today+1.
+//   - "end": attendance approved/pending whose leave time is within N minutes
+//     (window [end-N, end)); work dates today-1..today.
+//
+// De-duplication: a Reminder's Key is (employee, work_date, kind); the caller
+// passes the keys already stored and inserts new ones with ON CONFLICT DO
+// NOTHING, so each reminder is created once.
+package notify
+
+import (
+	"fmt"
+	"time"
+
+	"yoguruto/api/internal/schedule"
+)
+
+// Kinds.
+const (
+	KindStart = "start"
+	KindEnd   = "end"
+	KindTest  = "test"
+)
+
+// Test push texts and cooldown.
+const (
+	TestTitle    = "ทดสอบแจ้งเตือน"
+	TestBody     = "ถ้าเห็นข้อความนี้ แปลว่าแจ้งเตือนใช้งานได้แล้ว"
+	TestCooldown = time.Minute
+	ErrNoPush    = "ยังไม่ได้เปิดการแจ้งเตือน"
+	ErrTestSoon  = "เพิ่งทดสอบไป รอ 1 นาทีแล้วลองใหม่"
+)
+
+// TestAllowed reports whether a new test push may be queued, given the time of
+// the last test push (zero if none).
+func TestAllowed(now, lastTest time.Time) bool {
+	return lastTest.IsZero() || !lastTest.After(now.Add(-TestCooldown))
+}
+
+// Key identifies one notification (the table's unique key).
+type Key struct {
+	EmployeeID int
+	WorkDate   string // YYYY-MM-DD
+	Kind       string
+}
+
+// Reminder is one notification to create and push.
+type Reminder struct {
+	Key
+	Title string
+	Body  string
+}
+
+// ShiftInfo is a shift to consider for "start" reminders.
+type ShiftInfo struct {
+	EmployeeID int
+	Active     bool // employee is active
+	WorkDate   time.Time
+	Start, End schedule.Clock
+	BranchName string
+	CheckedIn  bool // any attendance row exists for that day
+}
+
+// AttInfo is an attendance row to consider for "end" reminders.
+type AttInfo struct {
+	EmployeeID int
+	Active     bool
+	WorkDate   time.Time
+	Status     string
+	EndTS      time.Time // leave time (shift end, or check-in + standard minutes)
+}
+
+// Due returns the reminders due at now. sent holds keys already stored; those
+// are skipped. notifyBefore is settings.notify_before_minutes.
+func Due(now time.Time, notifyBefore int, shifts []ShiftInfo, atts []AttInfo, sent map[Key]bool) []Reminder {
+	before := time.Duration(notifyBefore) * time.Minute
+	today := schedule.Today(now)
+	var out []Reminder
+	seen := map[Key]bool{}
+	add := func(r Reminder) {
+		if sent[r.Key] || seen[r.Key] {
+			return
+		}
+		seen[r.Key] = true
+		out = append(out, r)
+	}
+
+	for _, s := range shifts {
+		d := schedule.Today(s.WorkDate)
+		if !s.Active || s.CheckedIn || d.Before(schedule.AddDays(today, -1)) || d.After(schedule.AddDays(today, 1)) {
+			continue
+		}
+		start := schedule.At(d, s.Start)
+		if now.Before(start.Add(-before)) || !now.Before(start) {
+			continue
+		}
+		add(Reminder{
+			Key:   Key{s.EmployeeID, schedule.FormatDate(d), KindStart},
+			Title: StartTitle(notifyBefore),
+			Body:  StartBody(s.Start, s.End, s.BranchName),
+		})
+	}
+	for _, a := range atts {
+		d := schedule.Today(a.WorkDate)
+		if !a.Active || (a.Status != "approved" && a.Status != "pending") ||
+			d.Before(schedule.AddDays(today, -1)) || d.After(today) {
+			continue
+		}
+		if now.Before(a.EndTS.Add(-before)) || !now.Before(a.EndTS) {
+			continue
+		}
+		add(Reminder{
+			Key:   Key{a.EmployeeID, schedule.FormatDate(d), KindEnd},
+			Title: EndTitle(notifyBefore),
+			Body:  EndBody(a.EndTS),
+		})
+	}
+	return out
+}
+
+// StartTitle: "อีก 30 นาทีเข้างาน".
+func StartTitle(minutes int) string {
+	return fmt.Sprintf("อีก %d นาทีเข้างาน", minutes)
+}
+
+// StartBody: "กะวันนี้ 10:00–19:00 น. ที่ สาขา 1 อย่าลืมเช็คอินนะ" (branch part optional).
+func StartBody(start, end schedule.Clock, branch string) string {
+	at := ""
+	if branch != "" {
+		at = " ที่ " + branch
+	}
+	return fmt.Sprintf("กะวันนี้ %s–%s น.%s อย่าลืมเช็คอินนะ", start.HM(), end.HM(), at)
+}
+
+// EndTitle: "อีก 30 นาทีเลิกงาน".
+func EndTitle(minutes int) string {
+	return fmt.Sprintf("อีก %d นาทีเลิกงาน", minutes)
+}
+
+// EndBody: "เลิกงานเวลา 19:00 น." (leave time in Bangkok).
+func EndBody(endTS time.Time) string {
+	return fmt.Sprintf("เลิกงานเวลา %s น.", endTS.In(schedule.BKK).Format("15:04"))
+}
+
+// ShiftTimes is a shift's schedule for change detection.
+type ShiftTimes struct {
+	WorkDate   time.Time
+	Start, End schedule.Clock
+}
+
+// ResetKinds says which stored notifications must be deleted (so the reminder
+// fires again) when a shift is saved. old is nil for a brand-new shift
+// (SQL trigger: insert resets only the "end" flag of that day's attendance).
+// An update resets "start" when the start time or date changed, and "end" when
+// the end time or date changed.
+func ResetKinds(old *ShiftTimes, cur ShiftTimes) []string {
+	if old == nil {
+		return []string{KindEnd}
+	}
+	dateChanged := !schedule.Today(old.WorkDate).Equal(schedule.Today(cur.WorkDate))
+	var k []string
+	if old.Start != cur.Start || dateChanged {
+		k = append(k, KindStart)
+	}
+	if old.End != cur.End || dateChanged {
+		k = append(k, KindEnd)
+	}
+	return k
+}
+
+// RetentionBefore is the cut-off for deleting old notification rows (60 days).
+func RetentionBefore(now time.Time) time.Time { return now.Add(-60 * 24 * time.Hour) }
+
+// ClaimFreshness: only notifications created within this time are still pushed.
+const ClaimFreshness = 2 * time.Hour
