@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+frontend/out/
+*.log
+.env
+.env.*
+!.env.example
+__pycache__/
+test/screens/
+api/bin/
+
+# Go build output
+api/bin/
+api/READY

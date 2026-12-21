@@ -1,0 +1,21 @@
+# Render Blueprint: Go API on the free plan, Singapore region.
+# Set the three secret values in the Render dashboard on first deploy (they are not stored in git).
+services:
+  - type: web
+    name: yoguruto-api
+    runtime: go
+    region: singapore
+    plan: free
+    rootDir: api
+    buildCommand: go build -mod=vendor -o bin/server ./cmd/server
+    startCommand: ./bin/server
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL        # Supabase "Session pooler" connection string (IPv4, port 5432), with ?sslmode=require
+        sync: false
+      - key: OWNER_EMAIL         # first deploy only: creates the owner account if none exists
+        sync: false
+      - key: OWNER_PASSWORD      # first deploy only (min 8 chars); change it later in the app
+        sync: false
+      - key: ALLOWED_ORIGINS     # e.g. https://yoguruto.pages.dev (comma separated); empty = any origin
+        sync: false

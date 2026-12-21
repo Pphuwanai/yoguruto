@@ -1,0 +1,62 @@
+/* Shapes returned by the Go API (produced by Postgres json functions). Only fields the UI uses are typed. */
+export type EmpType = "part_time" | "full_time";
+
+export interface Settings {
+  shop_name: string; grace_minutes: number; notify_before_minutes: number; standard_minutes: number;
+  ot_multiplier: number; ft_days_per_month: number; ft_hours_per_day: number; break_minutes: number; break_min_shift_minutes: number;
+}
+export interface MeShiftToday { work_date: string; start_time: string; end_time: string; branch_name: string | null }
+export interface MeAttendance {
+  id: number; check_in_at: string; status: "approved" | "pending" | "rejected"; source: "gps" | "request" | "admin";
+  branch_name: string | null; late_min: number; expected_end: string; has_shift: boolean;
+}
+export interface MeRequest { id: number; work_date: string; requested_time: string; reason: string | null; status: "pending" | "approved" | "rejected"; created_at: string }
+export interface Me {
+  now: string; today: string;
+  employee: { id: number; name: string; nickname: string | null; emp_type: EmpType };
+  settings: Pick<Settings, "grace_minutes" | "notify_before_minutes" | "standard_minutes" | "shop_name">;
+  branches: { id: number; name: string; lat: number; lng: number; radius_m: number }[];
+  shift_today: MeShiftToday | null;
+  attendance_today: MeAttendance | null;
+  upcoming: { work_date: string; start_time: string; end_time: string; branch_name: string | null }[];
+  requests: MeRequest[];
+  push_enabled: boolean;
+}
+export interface EmpMonth {
+  month: string;
+  summary: { days_worked: number; days_absent: number; days_pending: number; worked_min: number; reg_min: number; ot_min: number; late_days: number; late_min: number };
+  days: { work_date: string; start_time: string | null; end_time: string | null; check_in_at: string | null; status: string; state: string;
+          branch_name: string | null; break_min: number; late_min: number; worked_min: number; ot_min: number }[];
+}
+export interface OutOfRange { error: string; branch_name: string; distance_m: number; radius_m: number }
+
+/* ---- owner ---- */
+export interface AdminStatus {
+  api_url: string | null; last_cron_at: string | null; last_push_at: string | null; last_push_result: string | null;
+  has_vapid: boolean; now: string; today: string; pending_attendance: number; pending_requests: number;
+}
+export interface Branch { id: number | null; name: string; lat: number | string | null; lng: number | string | null; radius_m: number; active: boolean }
+export interface Employee {
+  id: number; name: string; nickname: string | null; emp_type: EmpType; hourly_rate: number; monthly_salary: number;
+  late_rate_per_min: number; home_branch_id: number | null; active: boolean; pin_pending: boolean; pin_issued_at: string | null;
+  device: { created_at: string; last_seen_at: string | null; user_agent: string | null } | null; push: boolean;
+}
+export interface DayRow {
+  employee_id: number; name: string; nickname: string | null; emp_type: EmpType; shift_id: number | null; start_time: string | null; end_time: string | null;
+  shift_branch: string | null; attendance_id: number | null; check_in_at: string | null; status: string | null; source: string | null;
+  checkin_branch: string | null; late_min: number | null; expected_end: string | null; distance_m: number | null; accuracy_m: number | null; state: string;
+}
+export interface ShiftRow { id: number; employee_id: number; work_date: string; start_time: string; end_time: string; branch_id: number | null; note: string | null; attendance: string | null }
+export interface PendingAtt { id: number; employee_id: number; name: string; nickname: string | null; work_date: string; check_in_at: string; branch_id: number | null; branch_name: string | null; distance_m: number | null; shift_start: string | null; shift_end: string | null }
+export interface PendingReq { id: number; employee_id: number; name: string; nickname: string | null; work_date: string; requested_time: string; reason: string | null; created_at: string; shift_start: string | null; shift_end: string | null; branch_id: number | null }
+export interface Pending { attendance: PendingAtt[]; requests: PendingReq[] }
+export interface SummaryRow {
+  employee_id: number; name: string; nickname: string | null; emp_type: EmpType; hourly_rate: number; monthly_salary: number; late_rate_per_min: number;
+  days_worked: number; days_absent: number; days_pending: number; worked_min: number; reg_min: number; ot_min: number; late_days: number; late_min: number;
+  pay_regular: number; pay_ot: number; late_deduct: number; net_pay: number;
+}
+export interface DetailRow {
+  employee_id: number; name: string; emp_type: EmpType; work_date: string; branch_name: string | null; start_time: string | null; end_time: string | null;
+  check_in_at: string | null; state: string; source: string | null; late_min: number; break_min: number; worked_min: number; ot_min: number;
+  pay_regular: number; pay_ot: number; late_deduct: number;
+}
