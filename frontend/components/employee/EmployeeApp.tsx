@@ -89,7 +89,13 @@ export default function EmployeeApp() {
   return (
     <>
       <main className="app">
-        <header className="top"><span className="brand">{me.settings.shop_name || "Yoguruto"}</span><span className="who">{name}</span></header>
+        <header className="top">
+          <span className="brand">{me.settings.shop_name || "Yoguruto"}</span>
+          <span className="top-right">
+            <span className="who">{name}</span>
+            <RefreshButton />
+          </span>
+        </header>
         <ColdStart />
         {tab === "today" && <Today me={me} now={now} reload={loadMe} />}
         {tab === "shifts" && <Shifts me={me} />}
@@ -105,6 +111,20 @@ export default function EmployeeApp() {
       </nav>
       <Toaster />
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ refresh (installed app has no browser reload) */
+function RefreshButton() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" className="refresh-btn" aria-label="รีเฟรช" title="รีเฟรช" disabled={busy}
+      onClick={() => { setBusy(true); window.location.reload(); }}>
+      <svg className={busy ? "spin" : undefined} viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+      </svg>
+    </button>
   );
 }
 

@@ -1,9 +1,14 @@
 
 body { min-height: 100dvh; }
   .app { max-width: 460px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 14px) 20px calc(96px + var(--safe-b)); }
-  .top { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 14px; }
+  .top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 14px; }
   .brand { font-family: var(--digits); font-weight: 700; font-size: 18px; letter-spacing: .02em; }
   .who { font-size: 15px; color: var(--ink-soft); }
+  .top-right { display: inline-flex; align-items: center; gap: 10px; }
+  .refresh-btn { width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--paper); color: var(--ink); cursor: pointer; padding: 0; }
+  .refresh-btn:disabled { opacity: .6; cursor: default; }
+  .refresh-btn .spin { animation: refresh-spin .8s linear infinite; }
+  @keyframes refresh-spin { to { transform: rotate(360deg); } }
 
   /* today */
   .today-date { font-size: 26px; font-weight: 600; }
