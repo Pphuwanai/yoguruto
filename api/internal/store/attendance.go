@@ -112,7 +112,7 @@ func (s *Store) ApproveAttendance(ctx context.Context, id int, start, end string
 		if b == nil {
 			b = attBranch
 		}
-		if err := tx.upsertShift(ctx, Shift{EmployeeID: empID, WorkDate: date, StartTime: start, EndTime: end, BranchID: b}, false); err != nil {
+		if err := tx.upsertShift(ctx, Shift{EmployeeID: empID, WorkDate: date, StartTime: start, EndTime: end, BranchID: b}, false, false); err != nil {
 			return err
 		}
 		_, err := tx.q.ExecContext(ctx, `update attendance set status = 'approved', decided_at = $2 where id = $1`, id, now)
@@ -215,7 +215,7 @@ func (s *Store) DecideRequest(ctx context.Context, in DecideInput) error {
 			if in.Start == nil || in.End == nil {
 				return ErrInvalid
 			}
-			if err := tx.upsertShift(ctx, Shift{EmployeeID: r.EmployeeID, WorkDate: r.WorkDate, StartTime: *in.Start, EndTime: *in.End, BranchID: in.BranchID}, true); err != nil {
+			if err := tx.upsertShift(ctx, Shift{EmployeeID: r.EmployeeID, WorkDate: r.WorkDate, StartTime: *in.Start, EndTime: *in.End, BranchID: in.BranchID}, true, false); err != nil {
 				return err
 			}
 		} else {

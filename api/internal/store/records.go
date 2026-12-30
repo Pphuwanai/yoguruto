@@ -39,7 +39,7 @@ type DayRecord struct {
 }
 
 const recSelect = `e.id, e.name, e.nickname, e.emp_type, e.hourly_rate, e.monthly_salary, e.late_rate_per_min, e.active,
-	s.id, s.employee_id, to_char(s.work_date, 'YYYY-MM-DD'), s.start_time::text, s.end_time::text, s.branch_id, s.note, sb.name,
+	s.id, s.employee_id, to_char(s.work_date, 'YYYY-MM-DD'), s.start_time::text, s.end_time::text, s.branch_id, s.note, s.holiday, sb.name,
 	a.id, a.employee_id, to_char(a.work_date, 'YYYY-MM-DD'), a.check_in_at, a.status, a.source, a.branch_id,
 	a.lat, a.lng, a.accuracy_m, a.distance_m, a.device_id, a.note, a.decided_at, ab.name`
 
@@ -49,6 +49,7 @@ func scanRecord(rows interface{ Scan(...any) error }) (DayRecord, error) {
 		ID, EmployeeID, BranchID *int
 		WorkDate, Start, End     *string
 		Note, BrName             *string
+		Holiday                  *bool
 	}
 	var at struct {
 		ID, EmployeeID *int
@@ -65,14 +66,14 @@ func scanRecord(rows interface{ Scan(...any) error }) (DayRecord, error) {
 	}
 	e := &d.Employee
 	if err := rows.Scan(&e.ID, &e.Name, &e.Nickname, &e.EmpType, &e.HourlyRate, &e.MonthlySalary, &e.LateRatePerMin, &e.Active,
-		&sh.ID, &sh.EmployeeID, &sh.WorkDate, &sh.Start, &sh.End, &sh.BranchID, &sh.Note, &sh.BrName,
+		&sh.ID, &sh.EmployeeID, &sh.WorkDate, &sh.Start, &sh.End, &sh.BranchID, &sh.Note, &sh.Holiday, &sh.BrName,
 		&at.ID, &at.EmployeeID, &at.WorkDate, &at.CheckInAt, &at.Status, &at.Source, &at.BranchID,
 		&at.Lat, &at.Lng, &at.Acc, &at.Dist, &at.DeviceID, &at.Note, &at.DecidedAt, &at.BrName); err != nil {
 		return d, err
 	}
 	if sh.ID != nil {
 		d.Shift = &ShiftRec{Shift: Shift{ID: *sh.ID, EmployeeID: *sh.EmployeeID, WorkDate: *sh.WorkDate,
-			StartTime: *sh.Start, EndTime: *sh.End, BranchID: sh.BranchID, Note: sh.Note}, BranchName: sh.BrName}
+			StartTime: *sh.Start, EndTime: *sh.End, BranchID: sh.BranchID, Note: sh.Note, Holiday: sh.Holiday != nil && *sh.Holiday}, BranchName: sh.BrName}
 		d.WorkDate = *sh.WorkDate
 	}
 	if at.ID != nil {

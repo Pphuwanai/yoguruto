@@ -366,3 +366,60 @@ func TestSettingsValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestHolidayPay(t *testing.T) {
+	hol := func(s, e string) *Shift { return &Shift{Start: clk(s), End: clk(e), Holiday: true} }
+	cases := []struct {
+		name                  string
+		emp                   Employee
+		s, e, cin             string
+		payReg, payOT, payHol float64
+		ld                    float64
+	}{
+		// part-time 50/h: every hour x2. 8h regular = 400 + 400 holiday extra
+		{"PT 10-19 holiday = 8h x2 = 800", pt50, "10:00", "19:00", "10:00", 400, 0, 400, 0},
+		// 8h + 2h OT: OT x2 (not 1.5) = 200, total 1000
+		{"PT 10-21 holiday OT x2 = 1000", pt50, "10:00", "21:00", "10:00", 400, 200, 400, 0},
+		// late 30: 7.5h regular -> 375 + 375
+		{"PT late 30 on holiday = 750", pt50, "10:00", "19:00", "10:30", 375, 0, 375, 0},
+		// full-time 15000/30/8 = 62.5/h: salary covers the day, +1x for 8h = 500, OT 4h x2 = 500
+		{"FT holiday 10-23 = +500 regular, OT 4h x2 = 500", ft15k, "10:00", "23:00", "10:00", 0, 500, 500, 0},
+		{"FT late 45 on holiday still deducts", ft15k, "10:00", "19:00", "10:45", 0, 0, 453.13, 90},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cl := CalcDay(nov(4), c.emp, hol(c.s, c.e), at(4, c.cin), st)
+			if !near(cl.PayRegular().Float(), c.payReg) || !near(cl.PayOT().Float(), c.payOT) || !near(cl.PayHoliday().Float(), c.payHol) || !near(cl.LateDeduct().Float(), c.ld) {
+				t.Errorf("reg=%v ot=%v hol=%v ld=%v", cl.PayRegular(), cl.PayOT(), cl.PayHoliday(), cl.LateDeduct())
+			}
+		})
+	}
+	// not a holiday: no extra
+	if cl := CalcDay(nov(4), pt50, shift("10:00", "19:00"), at(4, "10:00"), st); cl.PayHoliday() != 0 {
+		t.Error(cl.PayHoliday())
+	}
+}
+
+func TestHolidayInMonth(t *testing.T) {
+	in := []DayInput{
+		{WorkDate: nov(3), Employee: pt50, Shift: shift("10:00", "19:00"), Att: &Attendance{CheckIn: at(3, "10:00"), Status: StatusApproved}},
+		{WorkDate: nov(5), Employee: pt50, Shift: &Shift{Start: clk("10:00"), End: clk("21:00"), Holiday: true}, Att: &Attendance{CheckIn: at(5, "10:00"), Status: StatusApproved}},
+		{WorkDate: nov(5), Employee: ft15k, Shift: &Shift{Start: clk("10:00"), End: clk("19:00"), Holiday: true}, Att: &Attendance{CheckIn: at(5, "10:00"), Status: StatusApproved}},
+		// holiday shift still pending: not paid, not counted
+		{WorkDate: nov(6), Employee: pt50, Shift: &Shift{Start: clk("10:00"), End: clk("19:00"), Holiday: true}, Att: &Attendance{CheckIn: at(6, "10:00"), Status: StatusPending}},
+	}
+	rows := MonthDetail(farNow, st, in)
+	if !rows[1].Holiday || rows[0].Holiday {
+		t.Fatalf("holiday flag on rows: %+v", rows)
+	}
+	sum := MonthSummary([]Employee{pt50, ft15k}, rows)
+	pt, ft := sum[0], sum[1]
+	// PT: 400 (normal day) + 400 + 200 OT + 400 holiday extra = 1400
+	if pt.HolidayDays != 1 || !near(pt.PayHoliday.Float(), 400) || !near(pt.NetPay.Float(), 1400) {
+		t.Errorf("pt: %+v", pt)
+	}
+	// FT: 15000 + 500 holiday extra
+	if ft.HolidayDays != 1 || !near(ft.PayHoliday.Float(), 500) || !near(ft.NetPay.Float(), 15500) {
+		t.Errorf("ft: %+v", ft)
+	}
+}

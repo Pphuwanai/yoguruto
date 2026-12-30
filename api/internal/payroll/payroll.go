@@ -15,6 +15,9 @@
 //   - break     = BreakMinutes unpaid, only when the scheduled shift >= BreakMinShiftMinutes
 //   - part-time = regular h * rate + OT h * rate * OTMultiplier
 //   - full-time = salary + OT pay (salary/days/hours * mult) - late min * late rate
+//   - public holiday shift (Shift.Holiday): OT is paid x2 instead of x OTMultiplier, and every regular
+//     hour earns one extra hour's pay (PayHoliday). Part-time: reg h*rate*2 + OT h*rate*2 in total.
+//     Full-time: salary already covers the holiday, so +1x for regular hours, OT x2.
 //   - only approved attendance on a day with a shift is paid; pending is excluded
 package payroll
 
@@ -115,7 +118,11 @@ type Employee struct {
 type Shift struct {
 	Start, End schedule.Clock
 	BranchName string
+	Holiday    bool // public holiday (วันหยุดนักขัตฤกษ์)
 }
+
+// HolidayMultiplier is the pay factor for hours worked on a public holiday.
+const HolidayMultiplier = 2
 
 // Attendance is a check-in record.
 type Attendance struct {
@@ -196,7 +203,7 @@ type Calc struct {
 	OTMin      float64
 	WorkedMin  float64 // RegMin + OTMin (rounded after adding)
 
-	payRegular, payOT, lateDeduct *big.Rat
+	payRegular, payOT, lateDeduct, payHoliday *big.Rat
 }
 
 // PayRegular is the day's regular pay (part-time only), rounded to 2 dp.
@@ -204,6 +211,9 @@ func (c Calc) PayRegular() Money { return Money(round2(c.payRegular)) }
 
 // PayOT is the day's OT pay, rounded to 2 dp.
 func (c Calc) PayOT() Money { return Money(round2(c.payOT)) }
+
+// PayHoliday is the extra pay for regular hours on a public holiday, rounded to 2 dp.
+func (c Calc) PayHoliday() Money { return Money(round2(c.payHoliday)) }
 
 // LateDeduct is the day's late deduction (full-time only), rounded to 2 dp.
 func (c Calc) LateDeduct() Money { return Money(round2(c.lateDeduct)) }
@@ -220,7 +230,7 @@ func ExpectedEnd(checkIn time.Time, workDate time.Time, shift *Shift, st Setting
 // CalcDay computes the day for a recorded check-in. shift may be nil.
 func CalcDay(workDate time.Time, emp Employee, shift *Shift, checkIn time.Time, st Settings) Calc {
 	zero := func() *big.Rat { return new(big.Rat) }
-	c := Calc{HasShift: shift != nil, payRegular: zero(), payOT: zero(), lateDeduct: zero()}
+	c := Calc{HasShift: shift != nil, payRegular: zero(), payOT: zero(), lateDeduct: zero(), payHoliday: zero()}
 	c.EndTS = ExpectedEnd(checkIn, workDate, shift, st)
 	if shift == nil {
 		return c
@@ -252,15 +262,22 @@ func CalcDay(workDate time.Time, emp Employee, shift *Shift, checkIn time.Time, 
 	c.WorkedMin = mins2(new(big.Rat).Add(regR, otR))
 
 	mult := ratF(st.OTMultiplier)
+	if shift.Holiday {
+		mult = big.NewRat(HolidayMultiplier, 1)
+	}
 	sixty := big.NewRat(60, 1)
+	regH, otH := new(big.Rat).Quo(regR, sixty), new(big.Rat).Quo(otR, sixty)
+	var hourly *big.Rat
 	if emp.Type == PartTime {
-		rate := ratF(emp.HourlyRate)
-		c.payRegular = new(big.Rat).Mul(new(big.Rat).Quo(regR, sixty), rate)
-		c.payOT = new(big.Rat).Mul(new(big.Rat).Mul(new(big.Rat).Quo(otR, sixty), rate), mult)
+		hourly = ratF(emp.HourlyRate)
+		c.payRegular = new(big.Rat).Mul(regH, hourly)
 	} else {
-		base := new(big.Rat).Quo(new(big.Rat).Quo(ratF(emp.MonthlySalary), ratF(st.FTDaysPerMonth)), ratF(st.FTHoursPerDay))
-		c.payOT = new(big.Rat).Mul(new(big.Rat).Mul(new(big.Rat).Quo(otR, sixty), base), mult)
+		hourly = new(big.Rat).Quo(new(big.Rat).Quo(ratF(emp.MonthlySalary), ratF(st.FTDaysPerMonth)), ratF(st.FTHoursPerDay))
 		c.lateDeduct = new(big.Rat).Mul(big.NewRat(int64(c.LateMin), 1), ratF(emp.LateRatePerMin))
+	}
+	c.payOT = new(big.Rat).Mul(new(big.Rat).Mul(otH, hourly), mult)
+	if shift.Holiday {
+		c.payHoliday = new(big.Rat).Mul(regH, new(big.Rat).Mul(hourly, big.NewRat(HolidayMultiplier-1, 1)))
 	}
 	return c
 }
@@ -295,7 +312,9 @@ type DayRow struct {
 	OTMin      float64
 	PayRegular Money
 	PayOT      Money
+	PayHoliday Money
 	LateDeduct Money
+	Holiday    bool   // the shift is on a public holiday
 	State      string // present | late | absent | pending | rejected
 }
 
@@ -322,10 +341,11 @@ func MonthDetail(now time.Time, st Settings, in []DayInput) []DayRow {
 			if d.Shift != nil {
 				s, en := d.Shift.Start, d.Shift.End
 				r.StartTime, r.EndTime = &s, &en
+				r.Holiday = d.Shift.Holiday
 			}
 			if paid {
 				r.WorkedMin, r.RegMin, r.OTMin = c.WorkedMin, c.RegMin, c.OTMin
-				r.PayRegular, r.PayOT, r.LateDeduct = c.PayRegular(), c.PayOT(), c.LateDeduct()
+				r.PayRegular, r.PayOT, r.LateDeduct, r.PayHoliday = c.PayRegular(), c.PayOT(), c.LateDeduct(), c.PayHoliday()
 			}
 			switch d.Att.Status {
 			case StatusApproved:
@@ -348,7 +368,7 @@ func MonthDetail(now time.Time, st Settings, in []DayInput) []DayRow {
 			s, en := d.Shift.Start, d.Shift.End
 			rows = append(rows, DayRow{
 				WorkDate: d.WorkDate, EmployeeID: e.ID, Name: e.Name, Nickname: e.Nickname, EmpType: e.Type,
-				StartTime: &s, EndTime: &en, Status: StateAbsent, BranchName: d.Shift.BranchName,
+				StartTime: &s, EndTime: &en, Status: StateAbsent, BranchName: d.Shift.BranchName, Holiday: d.Shift.Holiday,
 				SchedMin: mins2(ratMin(schedule.At(d.WorkDate, en).Sub(schedule.At(d.WorkDate, s)))),
 				State:    StateAbsent,
 			})
@@ -378,6 +398,8 @@ type Summary struct {
 	LateMin     int   // sum over approved
 	PayRegular  Money // full-time: the monthly salary
 	PayOT       Money
+	PayHoliday  Money // extra pay for public-holiday hours
+	HolidayDays int   // approved days worked on a public holiday
 	LateDeduct  Money
 	NetPay      Money
 }
@@ -387,10 +409,10 @@ type Summary struct {
 // "order by emp_type desc"), then name.
 func MonthSummary(employees []Employee, rows []DayRow) []Summary {
 	type acc struct {
-		worked, absent, pending, lateDays, lateMin int
-		workedMin, regMin, otMin                   int64 // hundredths
-		payReg, payOT, lateDed                     Money
-		has                                        bool
+		worked, absent, pending, lateDays, lateMin, holDays int
+		workedMin, regMin, otMin                            int64 // hundredths
+		payReg, payOT, lateDed, payHol                      Money
+		has                                                 bool
 	}
 	by := map[int]*acc{}
 	for _, r := range rows {
@@ -417,7 +439,11 @@ func MonthSummary(employees []Employee, rows []DayRow) []Summary {
 		}
 		if r.Status == StatusApproved {
 			a.lateMin += r.LateMin
+			if r.Holiday {
+				a.holDays++
+			}
 		}
+		a.payHol += r.PayHoliday
 		a.payReg += r.PayRegular
 		a.payOT += r.PayOT
 		a.lateDed += r.LateDeduct
@@ -435,12 +461,13 @@ func MonthSummary(employees []Employee, rows []DayRow) []Summary {
 			Employee: e, DaysWorked: a.worked, DaysAbsent: a.absent, DaysPending: a.pending,
 			WorkedMin: float64(a.workedMin) / 100, RegMin: float64(a.regMin) / 100, OTMin: float64(a.otMin) / 100,
 			LateDays: a.lateDays, LateMin: a.lateMin, PayRegular: a.payReg, PayOT: a.payOT, LateDeduct: a.lateDed,
+			PayHoliday: a.payHol, HolidayDays: a.holDays,
 		}
 		if e.Type == FullTime {
 			s.PayRegular = Money(round2(ratF(e.MonthlySalary)))
-			s.NetPay = Money(round2(new(big.Rat).Sub(new(big.Rat).Add(ratF(e.MonthlySalary), moneyRat(a.payOT)), moneyRat(a.lateDed))))
+			s.NetPay = Money(round2(new(big.Rat).Sub(new(big.Rat).Add(ratF(e.MonthlySalary), moneyRat(a.payOT)), moneyRat(a.lateDed)))) + a.payHol
 		} else {
-			s.NetPay = a.payReg + a.payOT
+			s.NetPay = a.payReg + a.payOT + a.payHol
 		}
 		out = append(out, s)
 	}

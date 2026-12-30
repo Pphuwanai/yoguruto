@@ -106,7 +106,7 @@ func pShift(s *store.ShiftRec) *payroll.Shift {
 	if s == nil {
 		return nil
 	}
-	return &payroll.Shift{Start: mustClock(s.StartTime), End: mustClock(s.EndTime), BranchName: deref(s.BranchName)}
+	return &payroll.Shift{Start: mustClock(s.StartTime), End: mustClock(s.EndTime), BranchName: deref(s.BranchName), Holiday: s.Holiday}
 }
 
 func pAtt(a *store.AttRec) *payroll.Attendance {

@@ -291,6 +291,7 @@ func (s *Server) adminShifts(ctx context.Context, r *http.Request, _ *owner) (an
 		Note       *string `json:"note"`
 		Attendance *string `json:"attendance"`
 		CheckInAt  *tstamp `json:"check_in_at"`
+		Holiday    bool    `json:"holiday"`
 	}
 	out := []jShift{}
 	for _, x := range l {
@@ -298,7 +299,7 @@ func (s *Server) adminShifts(ctx context.Context, r *http.Request, _ *owner) (an
 		if x.CheckInAt != nil {
 			in = ts(*x.CheckInAt)
 		}
-		out = append(out, jShift{x.ID, x.EmployeeID, x.WorkDate, hmS(x.StartTime), hmS(x.EndTime), x.BranchID, x.Note, x.AttendanceStatus, in})
+		out = append(out, jShift{x.ID, x.EmployeeID, x.WorkDate, hmS(x.StartTime), hmS(x.EndTime), x.BranchID, x.Note, x.AttendanceStatus, in, x.Holiday})
 	}
 	return out, nil
 }
@@ -420,6 +421,8 @@ func (s *Server) adminMonthSummary(ctx context.Context, r *http.Request, _ *owne
 		PayRegular     float64 `json:"pay_regular"`
 		PayOT          float64 `json:"pay_ot"`
 		LateDeduct     float64 `json:"late_deduct"`
+		PayHoliday     float64 `json:"pay_holiday"`
+		HolidayDays    int     `json:"holiday_days"`
 		NetPay         float64 `json:"net_pay"`
 	}
 	out := []jSum{}
@@ -427,7 +430,7 @@ func (s *Server) adminMonthSummary(ctx context.Context, r *http.Request, _ *owne
 		e := x.Employee
 		out = append(out, jSum{e.ID, e.Name, nz(e.Nickname), e.Type, e.HourlyRate, e.MonthlySalary, e.LateRatePerMin,
 			x.DaysWorked, x.DaysAbsent, x.DaysPending, x.WorkedMin, x.RegMin, x.OTMin, x.LateDays, x.LateMin,
-			x.PayRegular.Float(), x.PayOT.Float(), x.LateDeduct.Float(), x.NetPay.Float()})
+			x.PayRegular.Float(), x.PayOT.Float(), x.LateDeduct.Float(), x.PayHoliday.Float(), x.HolidayDays, x.NetPay.Float()})
 	}
 	return out, nil
 }
@@ -462,6 +465,8 @@ func (s *Server) adminMonthDetail(ctx context.Context, r *http.Request, _ *owner
 		PayRegular float64 `json:"pay_regular"`
 		PayOT      float64 `json:"pay_ot"`
 		LateDeduct float64 `json:"late_deduct"`
+		PayHoliday float64 `json:"pay_holiday"`
+		Holiday    bool    `json:"holiday"`
 		State      string  `json:"state"`
 	}
 	out := []jRow{}
@@ -469,7 +474,7 @@ func (s *Server) adminMonthDetail(ctx context.Context, r *http.Request, _ *owner
 		out = append(out, jRow{schedule.FormatDate(x.WorkDate), x.EmployeeID, x.Name, nz(x.Nickname), x.EmpType,
 			clockPtr(x.StartTime), clockPtr(x.EndTime), tsp(x.CheckInAt), x.Status, nz(x.Source), nz(x.BranchName),
 			x.SchedMin, x.BreakMin, x.LateMin, x.WorkedMin, x.RegMin, x.OTMin,
-			x.PayRegular.Float(), x.PayOT.Float(), x.LateDeduct.Float(), x.State})
+			x.PayRegular.Float(), x.PayOT.Float(), x.LateDeduct.Float(), x.PayHoliday.Float(), x.Holiday, x.State})
 	}
 	return out, nil
 }
@@ -613,6 +618,8 @@ type shiftBody struct {
 	BranchID   *int   `json:"branch_id"`
 	// ResetCheckin removes the day's check-in so the employee can check in again for the new shift.
 	ResetCheckin bool `json:"reset_checkin"`
+	// Holiday marks the shift as a public holiday (paid at the holiday rate).
+	Holiday bool `json:"holiday"`
 }
 
 func (s *Server) adminSaveShift(ctx context.Context, r *http.Request, _ *owner) (any, error) {
@@ -636,7 +643,7 @@ func (s *Server) adminSaveShift(ctx context.Context, r *http.Request, _ *owner) 
 	if err := schedule.ValidateShift(cs, ce); err != nil {
 		return nil, bad(err.Error())
 	}
-	sh := store.Shift{EmployeeID: b.EmployeeID, WorkDate: d, StartTime: cs.HMS(), EndTime: ce.HMS(), BranchID: b.BranchID}
+	sh := store.Shift{EmployeeID: b.EmployeeID, WorkDate: d, StartTime: cs.HMS(), EndTime: ce.HMS(), BranchID: b.BranchID, Holiday: b.Holiday}
 	if !b.ResetCheckin {
 		if err := s.st.SaveShift(ctx, sh); err != nil {
 			return nil, err

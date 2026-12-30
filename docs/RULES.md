@@ -35,3 +35,10 @@ Shop: Yoguruto (yogurt shop), 2 branches, ~5 staff. UI language: **Thai**. Time 
 * Shift with no check-in after it ended = absent. Rejected check-in on a shift day = absent.
 * Examples (part-time 50 ฿/h): 10:00–19:00 on time = 8 h = 400 ฿; 10:00–21:00 on time = 8 h + 2 h OT = 550 ฿;
   10:00–21:00 arrive 10:30 = 7.5 h + 2 h OT = 525 ฿; 10:00–15:00 (5 h, no break) = 250 ฿.
+* Public holiday (วันหยุดนักขัตฤกษ์): the owner ticks it per shift. Every worked hour is paid × 2, OT included
+  (OT × 2 instead of × 1.5).
+  * Part-time: regular h × rate × 2 + OT h × rate × 2. Shown as regular pay + "holiday pay" (one extra regular-hour
+    pay) + OT; e.g. 50 ฿/h, 10:00–21:00 on a holiday = 400 + 400 + 200 = 1,000 ฿.
+  * Full-time: the salary already covers the holiday, so they get one extra hour's pay (salary ÷ 30 ÷ 8) per regular
+    hour, and OT × 2. Late deduction still applies.
+  * Copying last week's shifts never copies the holiday flag; approving a check-in keeps it.

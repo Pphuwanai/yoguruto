@@ -183,9 +183,10 @@ export function ViewSchedule() {
                       const len = minutesBetween(hm(s.start_time), hm(s.end_time));
                       const ot = len > st.standard_minutes;
                       return (
-                        <td key={d}><button className={`cell has ${ot ? "ot" : ""} ${past}`} data-e={e.id} data-d={d} onClick={() => setDlg({ emp: e, day: d })}>
+                        <td key={d}><button className={`cell has ${ot ? "ot" : ""} ${s.holiday ? "hol" : ""} ${past}`} data-e={e.id} data-d={d} onClick={() => setDlg({ emp: e, day: d })}>
                           <span className="tm">{hm(s.start_time)}–{hm(s.end_time)}</span>
                           <span className="br">{branchName(s.branch_id) || "–"}{ot ? ` · OT ${dur(len - st.standard_minutes)}` : ""}</span>
+                          {s.holiday && <span className="hol-tag">นักขัตฯ ×2</span>}
                         </button></td>
                       );
                     })}
@@ -223,6 +224,7 @@ function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
   const [start, setStart] = useState(s ? hm(s.start_time) : "10:00");
   const [end, setEnd] = useState(s ? hm(s.end_time) : "19:00");
   const [branch, setBranch] = useState<string>(String(s ? s.branch_id ?? "" : emp.home_branch_id ?? active[0]?.id ?? ""));
+  const [holiday, setHoliday] = useState(!!s?.holiday);
   const { busy, run } = useAction();
   // Already checked in and the shift moves (e.g. morning -> evening, or a new shift added after a no-shift
   // check-in, or the old shift deleted and a new one made): offer to cancel that check-in so the employee can
@@ -245,7 +247,7 @@ function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
   const reset = !!dayAtt && moved && (resetPick ?? farBefore);
   const save = async () => {
     const r = await run(() => admPut<{ ok: boolean; checkin_removed?: boolean }>("/shifts",
-      { employee_id: emp.id, date: day, start, end, branch_id: branch ? Number(branch) : null, reset_checkin: reset }));
+      { employee_id: emp.id, date: day, start, end, branch_id: branch ? Number(branch) : null, reset_checkin: reset, holiday }));
     if (r !== undefined) {
       toast(r?.checkin_removed ? "บันทึกกะแล้ว ยกเลิกการเช็คอินเดิมและแจ้งพนักงานแล้ว" : "บันทึกกะแล้ว"); onChanged();
     }
@@ -266,6 +268,10 @@ function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
         <p className="calc-line" id="sCalc"><ShiftCalc start={start} end={end} /></p>
         <label className="field">สาขา<select id="sBranch" value={branch} onChange={(e) => setBranch(e.target.value)}>
           <option value="">ไม่ระบุ</option>{active.map((b) => <option key={b.id} value={b.id ?? ""}>{b.name}</option>)}</select></label>
+        <label className={`check-row holiday-pick${holiday ? " on" : ""}`}>
+          <input type="checkbox" id="sHoliday" checked={holiday} onChange={(e) => setHoliday(e.target.checked)} />
+          <span><b>วันหยุดนักขัตฤกษ์</b> <span className="muted">ค่าแรงทุกชั่วโมงคูณ 2</span></span>
+        </label>
         {dayAtt && (moved ? (
           <div className="notice warn">
             <label className="check-row">

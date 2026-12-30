@@ -78,8 +78,8 @@ sliding). Errors for owner endpoints:
 | `POST /api/admin/password` | `{current, new}` | `owner_set_password(owner_id, current, new)` | `{ok:true}`; wrong current → 400 |
 | `GET  /api/admin/status` | – | `admin_status()` | object: `api_url, last_cron_at, last_push_at, last_push_result, has_vapid, now, today, pending_attendance, pending_requests, unread_messages` |
 | `GET  /api/admin/day?date=` | | `admin_day(date)` | array of rows (columns of `admin_day`) |
-| `GET  /api/admin/shifts?from=&to=` | | `admin_shifts(from,to)` | array |
-| `PUT  /api/admin/shifts` | `{employee_id, date, start, end, branch_id, reset_checkin?}` | `admin_save_shift` | `{ok:true}`; with `reset_checkin:true` also deletes that day's check-in and returns `checkin_removed`; if one was removed the employee gets a push (kind `decision`) to check in again |
+| `GET  /api/admin/shifts?from=&to=` | | `admin_shifts(from,to)` | array; each has `attendance`, `check_in_at`, `holiday` |
+| `PUT  /api/admin/shifts` | `{employee_id, date, start, end, branch_id, reset_checkin?, holiday?}` | `admin_save_shift` | `{ok:true}`; with `reset_checkin:true` also deletes that day's check-in and returns `checkin_removed`; if one was removed the employee gets a push (kind `decision`) to check in again |
 | `DELETE /api/admin/shifts?employee_id=&date=` | | `admin_delete_shift` | `{ok:true}` |
 | `POST /api/admin/shifts/copy-week` | `{src_monday, dst_monday}` | `admin_copy_week` | `{count}` |
 | `GET  /api/admin/pending` | | `admin_pending()` | `{attendance:[...], requests:[...]}` |
@@ -88,8 +88,8 @@ sliding). Errors for owner endpoints:
 | `DELETE /api/admin/attendance/{id}` | | `admin_delete_attendance` | `{ok:true}` |
 | `PUT  /api/admin/attendance` | `{employee_id, date, time}` | `admin_set_checkin` | `{ok:true}` |
 | `POST /api/admin/requests/{id}/decide` | `{approve, time, start, end, branch_id}` | `admin_decide_request` | `{ok:true}`; queues a push (kind `decision`) to the employee, approved or rejected |
-| `GET  /api/admin/month/summary?month=` | | `admin_month_summary(month)` | array |
-| `GET  /api/admin/month/detail?month=` | | `admin_month_detail(month)` | array |
+| `GET  /api/admin/month/summary?month=` | | `admin_month_summary(month)` | array; includes `pay_holiday`, `holiday_days` (net_pay includes holiday pay) |
+| `GET  /api/admin/month/detail?month=` | | `admin_month_detail(month)` | array; includes `holiday`, `pay_holiday` |
 | `GET  /api/admin/employees` | | `admin_list_employees()` | array |
 | `POST /api/admin/employees` | employee object (with `id` to update) | `admin_save_employee(p jsonb)` | `{id}` |
 | `POST /api/admin/employees/{id}/pin` | | `admin_issue_pin(id)` | `{pin}` |

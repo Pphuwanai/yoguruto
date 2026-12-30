@@ -13,12 +13,13 @@ type Shift struct {
 	EndTime    string // HH:MM:SS
 	BranchID   *int
 	Note       *string
+	Holiday    bool // public holiday: paid at the holiday rate
 }
 
-const shiftCols = `s.id, s.employee_id, to_char(s.work_date, 'YYYY-MM-DD'), s.start_time::text, s.end_time::text, s.branch_id, s.note`
+const shiftCols = `s.id, s.employee_id, to_char(s.work_date, 'YYYY-MM-DD'), s.start_time::text, s.end_time::text, s.branch_id, s.note, s.holiday`
 
 func (x *Shift) scanDest() []any {
-	return []any{&x.ID, &x.EmployeeID, &x.WorkDate, &x.StartTime, &x.EndTime, &x.BranchID, &x.Note}
+	return []any{&x.ID, &x.EmployeeID, &x.WorkDate, &x.StartTime, &x.EndTime, &x.BranchID, &x.Note, &x.Holiday}
 }
 
 // ShiftView is a shift with its branch name and the attendance status of that day (nil = no attendance row).
@@ -67,7 +68,7 @@ func (s *Store) FindShift(ctx context.Context, empID int, date string) (*ShiftVi
 // SaveShift upserts the shift of (employee, date). When start or end time changes, the matching
 // reminder notification is removed so a fresh one can be queued for the new time.
 func (s *Store) SaveShift(ctx context.Context, sh Shift) error {
-	return s.inTx(ctx, func(tx *Store) error { return tx.upsertShift(ctx, sh, false) })
+	return s.inTx(ctx, func(tx *Store) error { return tx.upsertShift(ctx, sh, false, true) })
 }
 
 // SaveShiftResetCheckin saves the shift and, in the same transaction, removes that day's check-in so the
@@ -76,7 +77,7 @@ func (s *Store) SaveShift(ctx context.Context, sh Shift) error {
 // a check-in existed.
 func (s *Store) SaveShiftResetCheckin(ctx context.Context, sh Shift) (removed bool, err error) {
 	err = s.inTx(ctx, func(tx *Store) error {
-		if err := tx.upsertShift(ctx, sh, false); err != nil {
+		if err := tx.upsertShift(ctx, sh, false, true); err != nil {
 			return err
 		}
 		n, err := rowsAffected(tx.q.ExecContext(ctx, `delete from attendance where employee_id = $1 and work_date = $2::date`,
@@ -95,8 +96,9 @@ func (s *Store) SaveShiftResetCheckin(ctx context.Context, sh Shift) (removed bo
 	return removed, err
 }
 
-// upsertShift: keepBranch=true keeps the existing branch when sh.BranchID is nil.
-func (s *Store) upsertShift(ctx context.Context, sh Shift, keepBranch bool) error {
+// upsertShift: keepBranch=true keeps the existing branch when sh.BranchID is nil; setHoliday=false keeps
+// the existing holiday flag (approvals that only fix times must not clear it).
+func (s *Store) upsertShift(ctx context.Context, sh Shift, keepBranch, setHoliday bool) error {
 	var startChanged, endChanged bool
 	existed := true
 	err := s.q.QueryRowContext(ctx, `select start_time <> $3::time, end_time <> $4::time from shifts
@@ -108,11 +110,12 @@ func (s *Store) upsertShift(ctx context.Context, sh Shift, keepBranch bool) erro
 		}
 		existed = false
 	}
-	if _, err := s.q.ExecContext(ctx, `insert into shifts (employee_id, work_date, start_time, end_time, branch_id)
-		values ($1, $2::date, $3::time, $4::time, $5)
+	if _, err := s.q.ExecContext(ctx, `insert into shifts (employee_id, work_date, start_time, end_time, branch_id, holiday)
+		values ($1, $2::date, $3::time, $4::time, $5, $7)
 		on conflict (employee_id, work_date) do update set start_time = excluded.start_time, end_time = excluded.end_time,
-			branch_id = case when $6 then coalesce(excluded.branch_id, shifts.branch_id) else excluded.branch_id end`,
-		sh.EmployeeID, sh.WorkDate, sh.StartTime, sh.EndTime, sh.BranchID, keepBranch); err != nil {
+			branch_id = case when $6 then coalesce(excluded.branch_id, shifts.branch_id) else excluded.branch_id end,
+			holiday = case when $8 then excluded.holiday else shifts.holiday end`,
+		sh.EmployeeID, sh.WorkDate, sh.StartTime, sh.EndTime, sh.BranchID, keepBranch, sh.Holiday, setHoliday); err != nil {
 		return mapErr(err)
 	}
 	if !existed || endChanged {
