@@ -81,6 +81,14 @@ input[type=time], input[type=month], input[type=tel], select, textarea {
   border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); background: var(--paper);
 }
 textarea { min-height: 84px; resize: vertical; }
+/* iOS Safari gives date/time inputs a native min width (and centres the value), so they
+   overflow narrow screens despite width:100%. Let them shrink and look like the other fields. */
+label.field, label.field > * { min-width: 0; }
+input[type=date], input[type=time], input[type=month] {
+  display: block; min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; text-align: left;
+}
+input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-and-time-value,
+input[type=month]::-webkit-date-and-time-value { text-align: left; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(59, 91, 219, .2); }
 
 /* status chips */
