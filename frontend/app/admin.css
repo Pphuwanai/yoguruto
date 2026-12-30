@@ -116,3 +116,36 @@
 .holiday-pick { padding: 4px 12px; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); }
 .holiday-pick.on { border-color: var(--stamp); background: var(--stamp-wash); }
 
+/* month: pick a person, everyone x days grid, person view */
+.who-pick { width: auto; min-width: 150px; min-height: 40px; padding: 6px 10px; }
+.person-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.kpis > div { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; }
+.kpis .n { font-family: var(--digits); font-weight: 700; font-size: 24px; font-variant-numeric: tabular-nums; }
+.kpis .k { font-size: 13px; color: var(--ink-soft); }
+.kpis .money { border-color: var(--ink); }
+.t tr.hol-row td { background: var(--stamp-wash); }
+
+table.mgrid { border-collapse: separate; border-spacing: 0; background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-md); font-family: var(--digits); font-variant-numeric: tabular-nums; }
+.mgrid th, .mgrid td { padding: 0; min-width: 38px; height: 40px; text-align: center; font-size: 13px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); white-space: nowrap; }
+.mgrid thead th { background: #fafbfd; font-weight: 600; color: var(--ink-soft); height: 44px; }
+.mgrid thead th .dn { display: block; font-size: 14px; color: var(--ink); }
+.mgrid thead th .wd { display: block; font-size: 11px; font-family: var(--font); }
+.mgrid thead th.we { background: #f1f3f8; }
+.mgrid thead th.hol { background: var(--stamp-wash); }
+.mgrid thead th.hol .dn { color: var(--stamp); }
+.mgrid .who { position: sticky; left: 0; z-index: 1; background: var(--paper); text-align: left; padding: 0 12px; min-width: 120px; font-family: var(--font); font-size: 14px; }
+.mgrid thead .who, .mgrid tfoot .who { background: #fafbfd; }
+.mgrid .who .link-btn { font: inherit; font-weight: 700; text-decoration: none; min-height: 0; padding: 0; text-align: left; }
+.mgrid .tot { padding: 0 10px; font-weight: 700; background: #fafbfd; min-width: 80px; text-align: right; border-right: 0; }
+.mgrid tfoot td, .mgrid tfoot th { font-weight: 700; background: #fafbfd; border-bottom: 0; font-size: 12px; }
+.mgrid tbody td { font-weight: 700; color: var(--ink); cursor: default; }
+.mgrid .st-present, .lg.st-present { background: var(--matcha-wash); color: var(--matcha); }
+.mgrid .st-late, .lg.st-late { background: var(--honey-wash); color: var(--honey); }
+.mgrid .st-absent, .lg.st-absent { background: var(--stamp-wash); color: var(--stamp); font-family: var(--font); font-size: 12px; }
+.mgrid .st-pending, .mgrid .st-rejected, .lg.st-pending { background: #eef0f5; color: var(--ink-soft); font-family: var(--font); font-size: 12px; }
+.mgrid td.hol, .lg.hol { box-shadow: inset 0 0 0 2px var(--stamp); }
+.mgrid .ot { display: block; font-size: 10px; font-weight: 700; color: var(--honey); line-height: 1; }
+.mgrid-legend { margin-top: 10px; font-size: 13px; line-height: 2; }
+.lg { display: inline-block; min-width: 26px; padding: 0 5px; margin: 0 2px 0 8px; border-radius: 4px; text-align: center; font-family: var(--digits); font-weight: 700; }
+.lg:first-child { margin-left: 0; }
