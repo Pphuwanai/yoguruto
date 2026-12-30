@@ -51,6 +51,30 @@ func TestDecide(t *testing.T) {
 	if !errors.As(err, &oor) || oor.DistanceM < 1000 || oor.RadiusM != 150 || oor.Error() != "out_of_range" || oor.BranchName == "" {
 		t.Errorf("%v", err)
 	}
+	if oor.ShiftBranch {
+		t.Error("no shift branch, ShiftBranch must be false")
+	}
+	// shift at สาขา 1, standing inside The Walk -> refused, measured to สาขา 1
+	one, two, gone := 1, 2, 99
+	_, err = Decide(CheckInInput{Lat: f(13.82030), Lng: f(100.45000), HasShift: true, ShiftBranchID: &one, Branches: branches})
+	if !errors.As(err, &oor) || !oor.ShiftBranch || oor.BranchName != "สาขา 1" || oor.DistanceM < 1000 {
+		t.Errorf("wrong branch: %v %+v", err, oor)
+	}
+	// shift at The Walk, standing there -> approved
+	r, err = Decide(CheckInInput{Lat: f(13.82030), Lng: f(100.45000), HasShift: true, ShiftBranchID: &two, Branches: branches})
+	if err != nil || r.Status != StatusApproved || r.Branch.ID != 2 {
+		t.Errorf("%+v %v", r, err)
+	}
+	// shift branch inactive or deleted -> any branch is fine
+	off := []Branch{{1, "สาขา 1", 13.848560, 100.478406, 150, false}, branches[1]}
+	for _, in := range []CheckInInput{
+		{Lat: f(13.82030), Lng: f(100.45000), HasShift: true, ShiftBranchID: &one, Branches: off},
+		{Lat: f(13.82030), Lng: f(100.45000), HasShift: true, ShiftBranchID: &gone, Branches: branches},
+	} {
+		if r, err := Decide(in); err != nil || r.Branch.ID != 2 {
+			t.Errorf("fallback: %+v %v", r, err)
+		}
+	}
 	// already checked in wins over distance
 	_, err = Decide(CheckInInput{Lat: f(13.75), Lng: f(100.50), AlreadyCheckedIn: true, Branches: branches})
 	if err != ErrAlreadyCheckedIn {

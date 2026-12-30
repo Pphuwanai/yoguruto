@@ -267,13 +267,18 @@ func (s *Server) empCheckIn(ctx context.Context, r *http.Request, token string) 
 	for _, x := range bl {
 		branches = append(branches, attendance.Branch{ID: x.ID, Name: x.Name, Lat: x.Lat, Lng: x.Lng, RadiusM: x.RadiusM, Active: x.Active})
 	}
+	var shiftBranch *int
+	if shift != nil {
+		shiftBranch = shift.BranchID
+	}
 	res, err := attendance.Decide(attendance.CheckInInput{Lat: b.Lat, Lng: b.Lng, AlreadyCheckedIn: existing != nil,
-		HasShift: shift != nil, Branches: branches})
+		HasShift: shift != nil, ShiftBranchID: shiftBranch, Branches: branches})
 	if err != nil {
 		var oor *attendance.OutOfRangeError
 		if errors.As(err, &oor) {
 			return nil, &empError{msg: attendance.ErrOutOfRange, extra: map[string]any{
-				"branch_name": oor.BranchName, "distance_m": oor.DistanceM, "radius_m": oor.RadiusM}}
+				"branch_name": oor.BranchName, "distance_m": oor.DistanceM, "radius_m": oor.RadiusM,
+				"shift_branch": oor.ShiftBranch}}
 		}
 		return nil, fail(err)
 	}

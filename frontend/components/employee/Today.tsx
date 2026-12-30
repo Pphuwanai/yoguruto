@@ -58,7 +58,9 @@ export default function Today({ me, now, reload }: { me: Me; now: number; reload
       if (err instanceof ApiError && p && p.error === "out_of_range") {
         finish();
         setMsgs([{ kind: "bad", node: <>
-          <b>อยู่นอกพื้นที่ร้าน</b><br />ตอนนี้ห่างจาก {p.branch_name} ประมาณ {Number(p.distance_m).toLocaleString("th-TH")} ม. (ต้องไม่เกิน {p.radius_m} ม.)
+          {p.shift_branch
+            ? <><b>กะวันนี้อยู่ที่ {p.branch_name}</b><br />ต้องเช็คอินที่สาขานี้เท่านั้น ตอนนี้ห่างจาก</>
+            : <><b>อยู่นอกพื้นที่ร้าน</b><br />ตอนนี้ห่างจาก</>} {p.branch_name} ประมาณ {Number(p.distance_m).toLocaleString("th-TH")} ม. (ต้องไม่เกิน {p.radius_m} ม.)
           {c.accuracy > 60 && <><br />สัญญาณ GPS คลาดเคลื่อนประมาณ {Math.round(c.accuracy)} ม. ลองขยับใกล้ประตูหรือหน้าต่างแล้วกดใหม่</>}
           <br />ถ้าอยู่ที่ร้านจริงแต่เช็คอินไม่ได้ ให้ไปที่แท็บ “ลืมเช็คอิน” เพื่อส่งคำขอ</> }]);
         return;

@@ -29,7 +29,7 @@ export interface EmpMonth {
   days: { work_date: string; start_time: string | null; end_time: string | null; check_in_at: string | null; status: string; state: string;
           branch_name: string | null; break_min: number; late_min: number; worked_min: number; ot_min: number }[];
 }
-export interface OutOfRange { error: string; branch_name: string; distance_m: number; radius_m: number }
+export interface OutOfRange { error: string; branch_name: string; distance_m: number; radius_m: number; shift_branch?: boolean }
 
 export interface EmpMessage { id: number; body: string; created_at: string; reply: string | null; replied_at: string | null; new_reply: boolean }
 

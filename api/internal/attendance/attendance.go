@@ -47,9 +47,10 @@ const ErrOutOfRange = "out_of_range"
 // OutOfRangeError is returned by Decide when the nearest branch is too far.
 // Callers map it to {error:"out_of_range", branch_name, distance_m, radius_m}.
 type OutOfRangeError struct {
-	BranchName string
-	DistanceM  int // rounded metres
-	RadiusM    int
+	BranchName  string
+	DistanceM   int // rounded metres
+	RadiusM     int
+	ShiftBranch bool // the branch is the one today's shift names (wrong-branch check-in)
 }
 
 func (e *OutOfRangeError) Error() string { return ErrOutOfRange }
@@ -116,6 +117,7 @@ type CheckInInput struct {
 	Lat, Lng         *float64
 	AlreadyCheckedIn bool // any attendance row exists for today (any status)
 	HasShift         bool // a shift exists for today
+	ShiftBranchID    *int // branch today's shift names; nil = any branch
 	Branches         []Branch
 }
 
@@ -129,6 +131,7 @@ type CheckInResult struct {
 
 // Decide applies the check-in rules in the original order:
 // missing GPS -> already checked in -> no branch -> out of range -> status.
+// With ShiftBranchID set, "out of range" is measured against that branch only.
 // Errors are ErrNoLocation, ErrAlreadyCheckedIn, ErrNoBranch or *OutOfRangeError.
 func Decide(in CheckInInput) (CheckInResult, error) {
 	if in.Lat == nil || in.Lng == nil || bad(*in.Lat, 90) || bad(*in.Lng, 180) {
@@ -137,12 +140,23 @@ func Decide(in CheckInInput) (CheckInResult, error) {
 	if in.AlreadyCheckedIn {
 		return CheckInResult{}, ErrAlreadyCheckedIn
 	}
-	b, dist, ok := Nearest(*in.Lat, *in.Lng, in.Branches)
+	// A shift tied to an active branch allows only that branch. If the branch is
+	// inactive or gone, fall back to any branch rather than lock the employee out.
+	candidates, pinned := in.Branches, false
+	if in.ShiftBranchID != nil {
+		for _, c := range in.Branches {
+			if c.ID == *in.ShiftBranchID && c.Active {
+				candidates, pinned = []Branch{c}, true
+				break
+			}
+		}
+	}
+	b, dist, ok := Nearest(*in.Lat, *in.Lng, candidates)
 	if !ok {
 		return CheckInResult{}, ErrNoBranch
 	}
 	if !InRange(dist, b) {
-		return CheckInResult{}, &OutOfRangeError{BranchName: b.Name, DistanceM: roundM(dist), RadiusM: b.RadiusM}
+		return CheckInResult{}, &OutOfRangeError{BranchName: b.Name, DistanceM: roundM(dist), RadiusM: b.RadiusM, ShiftBranch: pinned}
 	}
 	return CheckInResult{Status: StatusFor(in.HasShift), Branch: b, Distance: dist, DistanceM: roundM(dist)}, nil
 }
