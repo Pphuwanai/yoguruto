@@ -12,6 +12,7 @@ Contract: `../docs/API.md`. Rules: `../docs/RULES.md`. Go 1.24, standard library
 - `internal/store` – typed queries over database/sql + lib/pq (plain SQL, no logic)
 - `internal/payroll`, `attendance`, `schedule`, `auth`, `notify` – pure domain logic with unit tests
 - `internal/httpapi` – router, middleware (CORS, body limit, logging), handlers wiring store + domain, `/internal/tick`
+- `internal/sheets` – best-effort Google Sheet export (POST to an Apps Script web app, background, 3 tries)
 - `internal/webpush` – RFC 8291 encryption, RFC 8292 VAPID JWT, push sender (with SSRF guard)
 - `internal/db` – pool (sets `TIME ZONE 'Asia/Bangkok'`); `internal/db/dbtest` – scratch databases for tests
 
@@ -37,6 +38,7 @@ curl localhost:8080/healthz
 | `OWNER_EMAIL`, `OWNER_PASSWORD` | first deploy | creates the owner if table `owners` is empty; also converts a legacy (bcrypt) hash of that owner |
 | `OWNER_RESET_PASSWORD` | no | `1` = overwrite the password of the owner `OWNER_EMAIL` with `OWNER_PASSWORD` at start and sign out all sessions. Remove it afterwards |
 | `ALLOWED_ORIGINS` | no | CORS origins (comma list), default any |
+| `SHEETS_WEBHOOK_URL`, `SHEETS_WEBHOOK_SECRET` | no | Google Apps Script web app that appends a row per check-in / approval (`../docs/sheets/README.md`). Empty = off |
 | `ALLOW_PRIVATE_PUSH` | tests | `1` lets push endpoints point at loopback/private IPs |
 
 ## Tests

@@ -19,6 +19,7 @@ import (
 	"yoguruto/api/internal/db"
 	"yoguruto/api/internal/httpapi"
 	"yoguruto/api/internal/migrate"
+	"yoguruto/api/internal/sheets"
 	"yoguruto/api/internal/store"
 	"yoguruto/api/internal/webpush"
 	"yoguruto/api/migrations"
@@ -54,12 +55,19 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	sheetsClient := sheets.New(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("SHEETS_WEBHOOK_SECRET"), log)
+	if sheetsClient.Enabled() {
+		log.Info("google sheet export on")
+	}
+	defer sheetsClient.Wait() // let queued rows finish on shutdown
+
 	srv, err := httpapi.New(httpapi.Config{
 		DB:               pool,
 		Log:              log,
 		AllowedOrigins:   splitList(os.Getenv("ALLOWED_ORIGINS")),
 		PublicURL:        publicURL,
 		AllowPrivatePush: os.Getenv("ALLOW_PRIVATE_PUSH") == "1", // tests only
+		Sheets:           sheetsClient,
 	})
 	if err != nil {
 		return err

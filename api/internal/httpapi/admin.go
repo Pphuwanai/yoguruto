@@ -729,6 +729,9 @@ func (s *Server) adminApprove(ctx context.Context, r *http.Request, _ *owner) (a
 		}
 		return nil, err
 	}
+	if a, err := s.st.GetAttendance(ctx, id); err == nil {
+		s.sheetAppend(ctx, sheetApprove, a.EmployeeID, a.WorkDate)
+	}
 	return okObj, nil
 }
 
@@ -828,6 +831,11 @@ func (s *Server) adminDecide(ctx context.Context, r *http.Request, _ *owner) (an
 	}
 	switch err := s.st.DecideRequest(ctx, in); {
 	case err == nil:
+		if b.Approve {
+			if req, err := s.st.GetRequest(ctx, id); err == nil {
+				s.sheetAppend(ctx, sheetApproveRequest, req.EmployeeID, req.WorkDate)
+			}
+		}
 		return okObj, nil
 	case errors.Is(err, store.ErrNotFound):
 		return nil, bad("ไม่พบคำขอ")

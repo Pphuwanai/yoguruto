@@ -13,6 +13,7 @@ import (
 	"yoguruto/api/internal/db/dbtest"
 	"yoguruto/api/internal/httpapi"
 	"yoguruto/api/internal/migrate"
+	"yoguruto/api/internal/sheets"
 	"yoguruto/api/internal/store"
 	"yoguruto/api/migrations"
 )
@@ -23,14 +24,16 @@ type env struct {
 	srv *httptest.Server
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, nil) }
+
+func newEnvWith(t *testing.T, sh *sheets.Client) *env {
 	t.Helper()
 	db := dbtest.New(t, true)
 	ctx := context.Background()
 	if _, err := migrate.Run(ctx, db, migrations.FS, nil); err != nil {
 		t.Fatal(err)
 	}
-	s, err := httpapi.New(httpapi.Config{DB: db})
+	s, err := httpapi.New(httpapi.Config{DB: db, Sheets: sh})
 	if err != nil {
 		t.Fatal(err)
 	}

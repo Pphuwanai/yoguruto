@@ -283,6 +283,7 @@ func (s *Server) empCheckIn(ctx context.Context, r *http.Request, token string) 
 	if !created {
 		return nil, fail(attendance.ErrAlreadyCheckedIn)
 	}
+	s.sheetAppend(ctx, sheetCheckIn, dev.EmployeeID, todayS)
 	return map[string]any{"ok": true, "status": res.Status, "branch_name": res.Branch.Name, "distance_m": res.DistanceM}, nil
 }
 

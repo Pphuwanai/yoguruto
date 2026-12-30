@@ -19,3 +19,7 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS     # e.g. https://yoguruto.pages.dev (comma separated); empty = any origin
         sync: false
+      - key: SHEETS_WEBHOOK_URL    # optional: Google Sheet export, see docs/sheets/README.md
+        sync: false
+      - key: SHEETS_WEBHOOK_SECRET
+        sync: false

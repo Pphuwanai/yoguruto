@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"yoguruto/api/internal/sheets"
 	"yoguruto/api/internal/store"
 )
 
@@ -26,9 +27,10 @@ const maxBody = 64 << 10 // 64 KB
 type Config struct {
 	DB               *sql.DB
 	Log              *slog.Logger
-	AllowedOrigins   []string // empty or "*" = any origin
-	PublicURL        string   // public base URL of this API (JWT "sub" for web push)
-	AllowPrivatePush bool     // tests only: allow push endpoints on loopback/private addresses
+	AllowedOrigins   []string       // empty or "*" = any origin
+	PublicURL        string         // public base URL of this API (JWT "sub" for web push)
+	AllowPrivatePush bool           // tests only: allow push endpoints on loopback/private addresses
+	Sheets           *sheets.Client // nil = Google Sheet export off
 }
 
 // Server holds dependencies of all handlers.
@@ -40,6 +42,7 @@ type Server struct {
 	anyOrigin bool
 	publicURL string
 	pushHTTP  pushClient
+	sheets    *sheets.Client
 
 	secretMu      sync.Mutex
 	cronSecret    string
@@ -51,7 +54,7 @@ type Server struct {
 
 // New creates the server and loads the cron secret from the database.
 func New(cfg Config) (*Server, error) {
-	s := &Server{db: cfg.DB, st: store.New(cfg.DB), log: cfg.Log, publicURL: cfg.PublicURL}
+	s := &Server{db: cfg.DB, st: store.New(cfg.DB), log: cfg.Log, publicURL: cfg.PublicURL, sheets: cfg.Sheets}
 	if s.log == nil {
 		s.log = slog.Default()
 	}

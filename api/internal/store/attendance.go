@@ -139,6 +139,13 @@ func (r *CheckinRequest) scanDest() []any {
 	return []any{&r.ID, &r.EmployeeID, &r.WorkDate, &r.RequestedTime, &r.Reason, &r.Status, &r.CreatedAt, &r.DecidedAt}
 }
 
+// GetRequest returns one forgot-to-check-in request. ErrNotFound if it does not exist.
+func (s *Store) GetRequest(ctx context.Context, id int) (CheckinRequest, error) {
+	var r CheckinRequest
+	err := s.q.QueryRowContext(ctx, `select `+reqCols+` from checkin_requests r where r.id = $1`, id).Scan(r.scanDest()...)
+	return r, mapErr(err)
+}
+
 // HasPendingRequest reports whether a pending request exists for (employee, date).
 func (s *Store) HasPendingRequest(ctx context.Context, empID int, date string) (bool, error) {
 	var ok bool
