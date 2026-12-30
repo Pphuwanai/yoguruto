@@ -58,6 +58,13 @@ func AttendanceDecision(approved bool, date, start, end string) (title, body str
 	return "เวลาทำงานไม่ได้รับอนุมัติ", fmt.Sprintf("เช็คอินวันที่ %s ไม่ได้รับอนุมัติ สงสัยตรงไหนสอบถามเจ้าของร้านได้เลย", ThaiShortDate(date))
 }
 
+// ShiftChangedRecheck is the push sent when the owner moved a shift and cancelled the check-in already made
+// that day, so the employee must check in again for the new shift.
+func ShiftChangedRecheck(date, start, end string) (title, body string) {
+	return "กะของคุณเปลี่ยนแล้ว", fmt.Sprintf("วันที่ %s กะใหม่ %s–%s น. การเช็คอินเดิมถูกยกเลิก กดเช็คอินใหม่เมื่อมาถึงร้านนะ",
+		ThaiShortDate(date), hm(start), hm(end))
+}
+
 // RequestDecision is the push for an approved/rejected forgot-check-in request.
 // checkIn is the recorded check-in time (ignored when rejected).
 func RequestDecision(approved bool, date, checkIn string) (title, body string) {

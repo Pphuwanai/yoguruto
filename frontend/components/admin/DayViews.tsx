@@ -224,9 +224,18 @@ function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
   const [end, setEnd] = useState(s ? hm(s.end_time) : "19:00");
   const [branch, setBranch] = useState<string>(String(s ? s.branch_id ?? "" : emp.home_branch_id ?? active[0]?.id ?? ""));
   const { busy, run } = useAction();
+  // Already checked in and the shift moves (e.g. morning -> evening): offer to cancel that check-in so the
+  // employee can check in again. Ticked by default when the check-in is over an hour before the new start.
+  const inAt = s?.attendance ? timeHM(s.check_in_at) : "";
+  const moved = !!s && (start !== hm(s.start_time) || end !== hm(s.end_time));
+  const farBefore = !!inAt && inAt !== "–" && minutesBetween(inAt, start) > 60;
+  const [resetPick, setResetPick] = useState<boolean | null>(null);
+  const reset = !!s?.attendance && moved && (resetPick ?? farBefore);
   const save = async () => {
-    if ((await run(() => admPut("/shifts", { employee_id: emp.id, date: day, start, end, branch_id: branch ? Number(branch) : null }))) !== undefined) {
-      toast("บันทึกกะแล้ว"); onChanged();
+    const r = await run(() => admPut<{ ok: boolean; checkin_removed?: boolean }>("/shifts",
+      { employee_id: emp.id, date: day, start, end, branch_id: branch ? Number(branch) : null, reset_checkin: reset }));
+    if (r !== undefined) {
+      toast(r?.checkin_removed ? "บันทึกกะแล้ว ยกเลิกการเช็คอินเดิมและแจ้งพนักงานแล้ว" : "บันทึกกะแล้ว"); onChanged();
     }
   };
   const del = async () => {
@@ -245,7 +254,17 @@ function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
         <p className="calc-line" id="sCalc"><ShiftCalc start={start} end={end} /></p>
         <label className="field">สาขา<select id="sBranch" value={branch} onChange={(e) => setBranch(e.target.value)}>
           <option value="">ไม่ระบุ</option>{active.map((b) => <option key={b.id} value={b.id ?? ""}>{b.name}</option>)}</select></label>
-        {s?.attendance && <div className="notice warn">พนักงานเช็คอินวันนี้แล้ว ถ้าแก้เวลากะ ระบบจะคำนวณสายและเงินใหม่ตามเวลากะใหม่</div>}
+        {s?.attendance && (moved ? (
+          <div className="notice warn">
+            <label className="check-row">
+              <input type="checkbox" id="sReset" checked={reset} onChange={(e) => setResetPick(e.target.checked)} />
+              <span><b>ยกเลิกการเช็คอินเดิม{inAt && inAt !== "–" ? ` (${inAt} น.)` : ""}</b> ให้พนักงานเช็คอินใหม่ตามกะใหม่</span>
+            </label>
+            <span className="muted" style={{ fontSize: 14 }}>{reset
+              ? "พนักงานจะได้แจ้งเตือนว่ากะเปลี่ยน และต้องกดเช็คอินใหม่เมื่อมาถึง"
+              : "ถ้าไม่ติ๊ก จะใช้เวลาเช็คอินเดิมกับกะใหม่ (อาจกลายเป็นมาสาย/มาก่อน) และพนักงานเช็คอินซ้ำวันนี้ไม่ได้"}</span>
+          </div>
+        ) : <div className="notice warn">พนักงานเช็คอินวันนี้แล้ว{inAt && inAt !== "–" ? ` ตอน ${inAt} น.` : ""} ถ้าแก้เวลากะ ระบบจะคำนวณสายและเงินใหม่ตามเวลากะใหม่</div>)}
       </form>
       <div className="dlg-actions">
         {s && <button className="btn btn-danger" id="sDel" style={{ marginRight: "auto" }} disabled={busy} onClick={() => void del()}>ลบกะ</button>}

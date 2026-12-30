@@ -116,3 +116,78 @@ func TestDecisionPush(t *testing.T) {
 		t.Fatalf("request rejected push: %q", p[3])
 	}
 }
+
+// Joe checks in for a morning shift, the owner moves the shift to the evening and cancels the
+// morning check-in: Joe can check in again and gets a push about the new shift.
+func TestShiftMovedResetsCheckin(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id, err := e.st.SaveEmployee(ctx, store.Employee{Name: "Joe", EmpType: "part_time", HourlyRate: 50, Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SetPin(ctx, id, auth.HashPIN("123456")); err != nil {
+		t.Fatal(err)
+	}
+	_, j := e.do("POST", "/api/employee/activate", "", map[string]string{"pin": "123456"})
+	token, _ := j["token"].(string)
+	hash, _ := auth.HashPassword("secret-pass-1")
+	if _, err := e.st.CreateOwnerIfNone(ctx, "boss@example.com", hash); err != nil {
+		t.Fatal(err)
+	}
+	_, j = e.do("POST", "/api/admin/login", "", map[string]string{"email": "boss@example.com", "password": "secret-pass-1"})
+	owner, _ := j["token"].(string)
+	_, me := e.do("GET", "/api/employee/me", token, nil)
+	today, _ := me["today"].(string)
+	at := map[string]any{"lat": 13.848560, "lng": 100.478406}
+
+	shift := func(start, end string, reset bool) map[string]any {
+		t.Helper()
+		code, j := e.do("PUT", "/api/admin/shifts", owner, map[string]any{"employee_id": id, "date": today, "start": start, "end": end, "reset_checkin": reset})
+		if code != 200 || j["ok"] != true {
+			t.Fatalf("save shift: %d %v", code, j)
+		}
+		return j
+	}
+	shift("00:01", "08:00", false)
+	if _, j = e.do("POST", "/api/employee/check-in", token, at); j["ok"] != true {
+		t.Fatalf("morning check-in: %v", j)
+	}
+
+	// moving the shift without reset keeps the check-in: a second check-in is refused
+	shift("16:00", "23:00", false)
+	if _, j = e.do("POST", "/api/employee/check-in", token, at); j["ok"] == true {
+		t.Fatalf("second check-in must be refused without reset: %v", j)
+	}
+	// with reset the check-in is gone and Joe can check in again
+	if j := shift("16:00", "23:00", true); j["checkin_removed"] != true {
+		t.Fatalf("reset: %v", j)
+	}
+	if a, _ := e.st.FindAttendance(ctx, id, today); a != nil {
+		t.Fatalf("attendance still there: %+v", a)
+	}
+	if _, j = e.do("POST", "/api/employee/check-in", token, at); j["ok"] != true || j["status"] != "approved" {
+		t.Fatalf("evening check-in: %v", j)
+	}
+	var title, body string
+	if err := e.db.QueryRowContext(ctx, `select title, body from notifications where employee_id = $1 and kind = 'decision'`, id).Scan(&title, &body); err != nil {
+		t.Fatal(err)
+	}
+	if wt, wb := notify.ShiftChangedRecheck(today, "16:00", "23:00"); title != wt || body != wb {
+		t.Fatalf("push: %q %q", title, body)
+	}
+	// reset when there is nothing to remove: ok, no push
+	if a, _ := e.st.FindAttendance(ctx, id, today); a != nil {
+		if err := e.st.DeleteAttendance(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if j := shift("17:00", "23:00", true); j["checkin_removed"] != false {
+		t.Fatalf("reset without check-in: %v", j)
+	}
+	var n int
+	_ = e.db.QueryRowContext(ctx, `select count(*) from notifications where employee_id = $1 and kind = 'decision'`, id).Scan(&n)
+	if n != 1 {
+		t.Fatalf("pushes = %d, want 1", n)
+	}
+}

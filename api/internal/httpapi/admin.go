@@ -290,10 +290,15 @@ func (s *Server) adminShifts(ctx context.Context, r *http.Request, _ *owner) (an
 		BranchID   *int    `json:"branch_id"`
 		Note       *string `json:"note"`
 		Attendance *string `json:"attendance"`
+		CheckInAt  *tstamp `json:"check_in_at"`
 	}
 	out := []jShift{}
 	for _, x := range l {
-		out = append(out, jShift{x.ID, x.EmployeeID, x.WorkDate, hmS(x.StartTime), hmS(x.EndTime), x.BranchID, x.Note, x.AttendanceStatus})
+		var in *tstamp
+		if x.CheckInAt != nil {
+			in = ts(*x.CheckInAt)
+		}
+		out = append(out, jShift{x.ID, x.EmployeeID, x.WorkDate, hmS(x.StartTime), hmS(x.EndTime), x.BranchID, x.Note, x.AttendanceStatus, in})
 	}
 	return out, nil
 }
@@ -606,6 +611,8 @@ type shiftBody struct {
 	Start      string `json:"start"`
 	End        string `json:"end"`
 	BranchID   *int   `json:"branch_id"`
+	// ResetCheckin removes the day's check-in so the employee can check in again for the new shift.
+	ResetCheckin bool `json:"reset_checkin"`
 }
 
 func (s *Server) adminSaveShift(ctx context.Context, r *http.Request, _ *owner) (any, error) {
@@ -629,10 +636,21 @@ func (s *Server) adminSaveShift(ctx context.Context, r *http.Request, _ *owner) 
 	if err := schedule.ValidateShift(cs, ce); err != nil {
 		return nil, bad(err.Error())
 	}
-	if err := s.st.SaveShift(ctx, store.Shift{EmployeeID: b.EmployeeID, WorkDate: d, StartTime: cs.HMS(), EndTime: ce.HMS(), BranchID: b.BranchID}); err != nil {
+	sh := store.Shift{EmployeeID: b.EmployeeID, WorkDate: d, StartTime: cs.HMS(), EndTime: ce.HMS(), BranchID: b.BranchID}
+	if !b.ResetCheckin {
+		if err := s.st.SaveShift(ctx, sh); err != nil {
+			return nil, err
+		}
+		return okObj, nil
+	}
+	removed, err := s.st.SaveShiftResetCheckin(ctx, sh)
+	if err != nil {
 		return nil, err
 	}
-	return okObj, nil
+	if removed {
+		s.pushShiftChanged(ctx, b.EmployeeID, d, cs.HM(), ce.HM())
+	}
+	return map[string]any{"ok": true, "checkin_removed": removed}, nil
 }
 
 func (s *Server) adminDeleteShift(ctx context.Context, r *http.Request, _ *owner) (any, error) {

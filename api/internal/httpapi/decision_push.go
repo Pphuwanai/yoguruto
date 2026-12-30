@@ -47,3 +47,9 @@ func (s *Server) pushRequestDecision(ctx context.Context, r store.CheckinRequest
 	title, body := notify.RequestDecision(approved, r.WorkDate, checkIn)
 	s.queueDecisionPush(ctx, r.EmployeeID, title, body)
 }
+
+// pushShiftChanged tells the employee their shift moved and their earlier check-in was cancelled.
+func (s *Server) pushShiftChanged(ctx context.Context, empID int, date, start, end string) {
+	title, body := notify.ShiftChangedRecheck(date, start, end)
+	s.queueDecisionPush(ctx, empID, title, body)
+}

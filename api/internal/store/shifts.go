@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type Shift struct {
 	ID         int
@@ -23,13 +26,14 @@ type ShiftView struct {
 	Shift
 	BranchName       *string
 	AttendanceStatus *string
+	CheckInAt        *time.Time // check-in of that day (nil = no attendance row)
 	EmployeeActive   bool
 }
 
 // ListShifts returns shifts with work_date in [from, to], ordered by date, start time, id.
 // empID != nil restricts to one employee.
 func (s *Store) ListShifts(ctx context.Context, from, to string, empID *int) ([]ShiftView, error) {
-	rows, err := s.q.QueryContext(ctx, `select `+shiftCols+`, b.name, a.status, e.active
+	rows, err := s.q.QueryContext(ctx, `select `+shiftCols+`, b.name, a.status, a.check_in_at, e.active
 		from shifts s
 		join employees e on e.id = s.employee_id
 		left join branches b on b.id = s.branch_id
@@ -43,7 +47,7 @@ func (s *Store) ListShifts(ctx context.Context, from, to string, empID *int) ([]
 	out := []ShiftView{}
 	for rows.Next() {
 		var v ShiftView
-		if err := rows.Scan(append(v.Shift.scanDest(), &v.BranchName, &v.AttendanceStatus, &v.EmployeeActive)...); err != nil {
+		if err := rows.Scan(append(v.Shift.scanDest(), &v.BranchName, &v.AttendanceStatus, &v.CheckInAt, &v.EmployeeActive)...); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -64,6 +68,31 @@ func (s *Store) FindShift(ctx context.Context, empID int, date string) (*ShiftVi
 // reminder notification is removed so a fresh one can be queued for the new time.
 func (s *Store) SaveShift(ctx context.Context, sh Shift) error {
 	return s.inTx(ctx, func(tx *Store) error { return tx.upsertShift(ctx, sh, false) })
+}
+
+// SaveShiftResetCheckin saves the shift and, in the same transaction, removes that day's check-in so the
+// employee can check in again for the new shift (e.g. moved from morning to evening after checking in).
+// The day's start/end reminders are cleared too, so the new shift gets fresh ones. removed reports whether
+// a check-in existed.
+func (s *Store) SaveShiftResetCheckin(ctx context.Context, sh Shift) (removed bool, err error) {
+	err = s.inTx(ctx, func(tx *Store) error {
+		if err := tx.upsertShift(ctx, sh, false); err != nil {
+			return err
+		}
+		n, err := rowsAffected(tx.q.ExecContext(ctx, `delete from attendance where employee_id = $1 and work_date = $2::date`,
+			sh.EmployeeID, sh.WorkDate))
+		if err != nil {
+			return err
+		}
+		removed = n > 0
+		for _, k := range []string{"start", "end"} {
+			if err := tx.deleteNotification(ctx, sh.EmployeeID, sh.WorkDate, k); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return removed, err
 }
 
 // upsertShift: keepBranch=true keeps the existing branch when sh.BranchID is nil.

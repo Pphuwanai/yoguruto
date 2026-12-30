@@ -79,7 +79,7 @@ sliding). Errors for owner endpoints:
 | `GET  /api/admin/status` | – | `admin_status()` | object: `api_url, last_cron_at, last_push_at, last_push_result, has_vapid, now, today, pending_attendance, pending_requests, unread_messages` |
 | `GET  /api/admin/day?date=` | | `admin_day(date)` | array of rows (columns of `admin_day`) |
 | `GET  /api/admin/shifts?from=&to=` | | `admin_shifts(from,to)` | array |
-| `PUT  /api/admin/shifts` | `{employee_id, date, start, end, branch_id}` | `admin_save_shift` | `{ok:true}` |
+| `PUT  /api/admin/shifts` | `{employee_id, date, start, end, branch_id, reset_checkin?}` | `admin_save_shift` | `{ok:true}`; with `reset_checkin:true` also deletes that day's check-in and returns `checkin_removed`; if one was removed the employee gets a push (kind `decision`) to check in again |
 | `DELETE /api/admin/shifts?employee_id=&date=` | | `admin_delete_shift` | `{ok:true}` |
 | `POST /api/admin/shifts/copy-week` | `{src_monday, dst_monday}` | `admin_copy_week` | `{count}` |
 | `GET  /api/admin/pending` | | `admin_pending()` | `{attendance:[...], requests:[...]}` |

@@ -49,7 +49,7 @@ export interface DayRow {
   shift_branch: string | null; attendance_id: number | null; check_in_at: string | null; status: string | null; source: string | null;
   checkin_branch: string | null; late_min: number | null; expected_end: string | null; distance_m: number | null; accuracy_m: number | null; state: string;
 }
-export interface ShiftRow { id: number; employee_id: number; work_date: string; start_time: string; end_time: string; branch_id: number | null; note: string | null; attendance: string | null }
+export interface ShiftRow { id: number; employee_id: number; work_date: string; start_time: string; end_time: string; branch_id: number | null; note: string | null; attendance: string | null; check_in_at: string | null }
 export interface PendingAtt { id: number; employee_id: number; name: string; nickname: string | null; work_date: string; check_in_at: string; branch_id: number | null; branch_name: string | null; distance_m: number | null; shift_start: string | null; shift_end: string | null }
 export interface PendingReq { id: number; employee_id: number; name: string; nickname: string | null; work_date: string; requested_time: string; reason: string | null; created_at: string; shift_start: string | null; shift_end: string | null; branch_id: number | null }
 export interface Pending { attendance: PendingAtt[]; requests: PendingReq[] }
