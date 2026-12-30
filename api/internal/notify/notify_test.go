@@ -177,3 +177,27 @@ func TestTestPush(t *testing.T) {
 		t.Error("texts")
 	}
 }
+
+func TestDecisionTexts(t *testing.T) {
+	if got := ThaiShortDate("2026-12-30"); got != "30 ธ.ค." {
+		t.Error(got)
+	}
+	if got := ThaiShortDate("2027-01-05"); got != "5 ม.ค." {
+		t.Error(got)
+	}
+	if got := ThaiShortDate("bad"); got != "bad" {
+		t.Error(got)
+	}
+	if ti, b := AttendanceDecision(true, "2026-12-30", "10:00:00", "18:00:00"); ti != "อนุมัติเวลาทำงานแล้ว ✅" || b != "วันที่ 30 ธ.ค. กะ 10:00–18:00 น." {
+		t.Error(ti, b)
+	}
+	if ti, b := AttendanceDecision(false, "2026-12-30", "", ""); ti != "เวลาทำงานไม่ได้รับอนุมัติ" || b == "" {
+		t.Error(ti, b)
+	}
+	if ti, b := RequestDecision(true, "2026-12-28", "09:05"); ti != "อนุมัติคำขอลืมเช็คอินแล้ว ✅" || b != "วันที่ 28 ธ.ค. บันทึกเวลาเข้า 09:05 น." {
+		t.Error(ti, b)
+	}
+	if ti, _ := RequestDecision(false, "2026-12-28", ""); ti != "คำขอลืมเช็คอินไม่ได้รับอนุมัติ" {
+		t.Error(ti)
+	}
+}

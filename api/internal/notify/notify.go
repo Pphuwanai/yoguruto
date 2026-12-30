@@ -23,11 +23,49 @@ import (
 
 // Kinds.
 const (
-	KindStart   = "start"
-	KindEnd     = "end"
-	KindTest    = "test"
-	KindMessage = "message" // owner replied to a message
+	KindStart    = "start"
+	KindEnd      = "end"
+	KindTest     = "test"
+	KindMessage  = "message"  // owner replied to a message
+	KindDecision = "decision" // owner approved/rejected a check-in or a forgot-check-in request
 )
+
+var thaiMonths = [...]string{"ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."}
+
+// ThaiShortDate: "2026-12-30" -> "30 ธ.ค."; input that is not a date is returned unchanged.
+func ThaiShortDate(date string) string {
+	d, err := schedule.ParseDate(date)
+	if err != nil {
+		return date
+	}
+	return fmt.Sprintf("%d %s", d.Day(), thaiMonths[d.Month()-1])
+}
+
+// hm cuts "10:00:00" to "10:00".
+func hm(t string) string {
+	if len(t) >= 5 {
+		return t[:5]
+	}
+	return t
+}
+
+// AttendanceDecision is the push for an approved/rejected GPS check-in.
+// start/end are the approved shift times (ignored when rejected).
+func AttendanceDecision(approved bool, date, start, end string) (title, body string) {
+	if approved {
+		return "อนุมัติเวลาทำงานแล้ว ✅", fmt.Sprintf("วันที่ %s กะ %s–%s น.", ThaiShortDate(date), hm(start), hm(end))
+	}
+	return "เวลาทำงานไม่ได้รับอนุมัติ", fmt.Sprintf("เช็คอินวันที่ %s ไม่ได้รับอนุมัติ สงสัยตรงไหนสอบถามเจ้าของร้านได้เลย", ThaiShortDate(date))
+}
+
+// RequestDecision is the push for an approved/rejected forgot-check-in request.
+// checkIn is the recorded check-in time (ignored when rejected).
+func RequestDecision(approved bool, date, checkIn string) (title, body string) {
+	if approved {
+		return "อนุมัติคำขอลืมเช็คอินแล้ว ✅", fmt.Sprintf("วันที่ %s บันทึกเวลาเข้า %s น.", ThaiShortDate(date), hm(checkIn))
+	}
+	return "คำขอลืมเช็คอินไม่ได้รับอนุมัติ", fmt.Sprintf("คำขอวันที่ %s ไม่ได้รับอนุมัติ สงสัยตรงไหนสอบถามเจ้าของร้านได้เลย", ThaiShortDate(date))
+}
 
 // Test push texts and cooldown.
 const (

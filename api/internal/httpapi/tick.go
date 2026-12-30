@@ -235,7 +235,13 @@ func (s *Server) sendBatch(ctx context.Context, batch *pushBatch) (results []pus
 			continue
 		}
 		statuses[i] = make([]string, len(m.Subs))
-		payload, _ := json.Marshal(pushPayload{Title: m.Title, Body: m.Body, Tag: m.Kind, URL: "./"})
+		// Reminders share a tag per kind so a newer one replaces the older on the phone;
+		// decisions and replies are each their own news, so each gets its own tag.
+		tag := m.Kind
+		if m.Kind == notify.KindDecision || m.Kind == notify.KindMessage {
+			tag = fmt.Sprintf("%s-%d", m.Kind, m.OutboxID)
+		}
+		payload, _ := json.Marshal(pushPayload{Title: m.Title, Body: m.Body, Tag: tag, URL: "./"})
 		for j, sub := range m.Subs {
 			wg.Add(1)
 			sem <- struct{}{}

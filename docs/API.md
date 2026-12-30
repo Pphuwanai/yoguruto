@@ -83,11 +83,11 @@ sliding). Errors for owner endpoints:
 | `DELETE /api/admin/shifts?employee_id=&date=` | | `admin_delete_shift` | `{ok:true}` |
 | `POST /api/admin/shifts/copy-week` | `{src_monday, dst_monday}` | `admin_copy_week` | `{count}` |
 | `GET  /api/admin/pending` | | `admin_pending()` | `{attendance:[...], requests:[...]}` |
-| `POST /api/admin/attendance/{id}/approve` | `{start, end, branch_id}` | `admin_approve_attendance` | `{ok:true}` |
-| `POST /api/admin/attendance/{id}/reject` | | `admin_reject_attendance` | `{ok:true}` |
+| `POST /api/admin/attendance/{id}/approve` | `{start, end, branch_id}` | `admin_approve_attendance` | `{ok:true}`; queues a push (kind `decision`) to the employee |
+| `POST /api/admin/attendance/{id}/reject` | | `admin_reject_attendance` | `{ok:true}`; queues a push (kind `decision`) unless it was already rejected |
 | `DELETE /api/admin/attendance/{id}` | | `admin_delete_attendance` | `{ok:true}` |
 | `PUT  /api/admin/attendance` | `{employee_id, date, time}` | `admin_set_checkin` | `{ok:true}` |
-| `POST /api/admin/requests/{id}/decide` | `{approve, time, start, end, branch_id}` | `admin_decide_request` | `{ok:true}` |
+| `POST /api/admin/requests/{id}/decide` | `{approve, time, start, end, branch_id}` | `admin_decide_request` | `{ok:true}`; queues a push (kind `decision`) to the employee, approved or rejected |
 | `GET  /api/admin/month/summary?month=` | | `admin_month_summary(month)` | array |
 | `GET  /api/admin/month/detail?month=` | | `admin_month_detail(month)` | array |
 | `GET  /api/admin/employees` | | `admin_list_employees()` | array |
@@ -112,7 +112,7 @@ ot_multiplier, ft_days_per_month, ft_hours_per_day, break_minutes, break_min_shi
 |---|---|---|
 | `POST /internal/tick` | header `X-Cron-Secret` must equal `app_state.cron_secret` (constant-time compare), else 401 | queue due reminders (`notifications`) → claim unsent → send each Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID ES256, TTL 1800, Urgency high, JWT `sub` = public API URL, `aud` = endpoint origin, exp ≤ 1h) → record results; 404/410 from push service ⇒ endpoint goes into `gone_endpoints`. Responds `{ok, sent, failed, messages}`. Must be fast when there is nothing to send (it is called every minute). |
 
-Push payload JSON (what the service worker receives): `{ "title": "...", "body": "...", "tag": "start|end|test", "url": "./" }`.
+Push payload JSON (what the service worker receives): `{ "title": "...", "body": "...", "tag": "start|end|test|message|decision", "url": "./" }`.
 
 ## Server configuration (env)
 | var | required | meaning |

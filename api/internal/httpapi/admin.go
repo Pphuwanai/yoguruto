@@ -736,6 +736,7 @@ func (s *Server) adminApprove(ctx context.Context, r *http.Request, _ *owner) (a
 	}
 	if a, err := s.st.GetAttendance(ctx, id); err == nil {
 		s.sheetAppend(ctx, sheetApprove, a.EmployeeID, a.WorkDate)
+		s.pushAttendanceDecision(ctx, a, true)
 	}
 	return okObj, nil
 }
@@ -745,8 +746,18 @@ func (s *Server) adminReject(ctx context.Context, r *http.Request, _ *owner) (an
 	if err != nil {
 		return nil, err
 	}
+	before, err := s.st.GetAttendance(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return okObj, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	if err := s.st.SetAttendanceStatus(ctx, id, attendance.StatusRejected, time.Now()); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
+	}
+	if before.Status != attendance.StatusRejected {
+		s.pushAttendanceDecision(ctx, before, false)
 	}
 	return okObj, nil
 }
@@ -836,10 +847,11 @@ func (s *Server) adminDecide(ctx context.Context, r *http.Request, _ *owner) (an
 	}
 	switch err := s.st.DecideRequest(ctx, in); {
 	case err == nil:
-		if b.Approve {
-			if req, err := s.st.GetRequest(ctx, id); err == nil {
+		if req, err := s.st.GetRequest(ctx, id); err == nil {
+			if b.Approve {
 				s.sheetAppend(ctx, sheetApproveRequest, req.EmployeeID, req.WorkDate)
 			}
+			s.pushRequestDecision(ctx, req, b.Approve)
 		}
 		return okObj, nil
 	case errors.Is(err, store.ErrNotFound):
