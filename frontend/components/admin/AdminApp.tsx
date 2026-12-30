@@ -12,9 +12,10 @@ import { ViewApprove } from "./Approve";
 import { ViewMonth } from "./Month";
 import { ViewStaff } from "./Staff";
 import { ViewSettings } from "./Settings";
+import { ViewMessages } from "./Messages";
 
 type Phase = "boot" | "login" | "app" | "fail";
-const NAV: [string, string][] = [["today", "วันนี้"], ["schedule", "ตารางกะ"], ["approve", "อนุมัติ"], ["month", "สรุปเดือน"], ["staff", "พนักงาน"], ["settings", "ตั้งค่า"]];
+const NAV: [string, string][] = [["today", "วันนี้"], ["schedule", "ตารางกะ"], ["approve", "อนุมัติ"], ["messages", "ข้อความ"], ["month", "สรุปเดือน"], ["staff", "พนักงาน"], ["settings", "ตั้งค่า"]];
 
 interface Base { email: string; status: AdminStatus; settings: Settings; branches: Branch[]; employees: Employee[] }
 
@@ -84,6 +85,7 @@ export default function AdminApp() {
   };
   const key = (hash || "#today").slice(1).split("?")[0];
   const pend = Number(base.status.pending_attendance) + Number(base.status.pending_requests);
+  const unread = Number(base.status.unread_messages) || 0;
 
   return (
     <AdminCtx.Provider value={ctx}>
@@ -94,6 +96,7 @@ export default function AdminApp() {
             {NAV.map(([k, label]) => (
               <a key={k} href={`#${k}`} aria-current={key === k || (k === "today" && !NAV.some(([x]) => x === key)) ? "page" : undefined}>
                 {label}{k === "approve" && pend > 0 && <span className="badge" id="badge">{pend}</span>}
+                {k === "messages" && unread > 0 && <span className="badge">{unread}</span>}
               </a>
             ))}
           </nav>
@@ -102,7 +105,7 @@ export default function AdminApp() {
       </header>
       <main className="wrap" id="view">
         <ColdStart />
-        {key === "schedule" ? <ViewSchedule /> : key === "approve" ? <ViewApprove /> : key === "month" ? <ViewMonth />
+        {key === "schedule" ? <ViewSchedule /> : key === "approve" ? <ViewApprove /> : key === "messages" ? <ViewMessages /> : key === "month" ? <ViewMonth />
           : key === "staff" ? <ViewStaff /> : key === "settings" ? <ViewSettings /> : <ViewToday />}
       </main>
       {confirmNode}

@@ -96,8 +96,8 @@ func TestFreshAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 {
-		t.Fatalf("applied %d, want 1", n)
+	if want := numVersioned(t); n != want {
+		t.Fatalf("applied %d, want %d", n, want)
 	}
 	assertTablesOnly(t, db)
 	assertSecurity(t, db)
@@ -149,7 +149,7 @@ func TestConcurrentRunsSerialise(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if c := count(t, db, `select count(*) from schema_migrations`); c != 1 {
+	if c := count(t, db, `select count(*) from schema_migrations`); c != numVersioned(t) {
 		t.Errorf("schema_migrations rows = %d", c)
 	}
 }
@@ -223,7 +223,7 @@ func TestUpgradeFromLegacySetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 {
+	if n != numVersioned(t) {
 		t.Fatalf("applied %d", n)
 	}
 	assertTablesOnly(t, db)
@@ -275,4 +275,14 @@ func TestUpgradeFromLegacySetup(t *testing.T) {
 	if _, err := db.Exec(`insert into notifications (employee_id, work_date, kind, title, body) values (1, null, 'start', 't', 'b')`); err == nil {
 		t.Error("start notification without date accepted")
 	}
+}
+
+// numVersioned is the number of NNN_*.sql files shipped in migrations.FS.
+func numVersioned(t *testing.T) int {
+	t.Helper()
+	v, _, err := migrate.Load(migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(v)
 }

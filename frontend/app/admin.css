@@ -74,6 +74,9 @@
   .list-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-md); }
   .item { padding: 16px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
   .item:last-child { border-bottom: 0; }
+  .msg-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg-form { display: grid; gap: 10px; }
+  .msg-reply { border-left: 3px solid var(--line-strong); padding: 4px 0 4px 10px; display: grid; gap: 4px; }
   .item-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
   .item-head b { font-size: 17px; }
   .item-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }

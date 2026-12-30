@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 
 type env struct {
 	t   *testing.T
+	db  *sql.DB
 	st  *store.Store
 	srv *httptest.Server
 }
@@ -39,7 +41,7 @@ func newEnvWith(t *testing.T, sh *sheets.Client) *env {
 	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return &env{t, store.New(db), srv}
+	return &env{t, db, store.New(db), srv}
 }
 
 func (e *env) do(method, path, token string, body any) (int, map[string]any) {

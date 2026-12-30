@@ -43,6 +43,7 @@ type Server struct {
 	publicURL string
 	pushHTTP  pushClient
 	sheets    *sheets.Client
+	msgLimit  msgLimiter
 
 	secretMu      sync.Mutex
 	cronSecret    string
@@ -106,6 +107,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/employee/month", s.emp(s.empMonth))
 	mux.HandleFunc("POST /api/employee/push", s.emp(s.empPush))
 	mux.HandleFunc("POST /api/employee/push/test", s.emp(s.empPushTest))
+	mux.HandleFunc("GET /api/employee/messages", s.emp(s.empMessages))
+	mux.HandleFunc("POST /api/employee/messages", s.emp(s.empSendMessage))
 
 	// owner (session token)
 	mux.HandleFunc("POST /api/admin/login", s.adminLogin)
@@ -132,6 +135,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/employees/{id}/revoke", s.admin(s.adminRevoke))
 	mux.HandleFunc("GET /api/admin/branches", s.admin(s.adminListBranches))
 	mux.HandleFunc("POST /api/admin/branches", s.admin(s.adminSaveBranch))
+	mux.HandleFunc("GET /api/admin/messages", s.admin(s.adminMessages))
+	mux.HandleFunc("POST /api/admin/messages/{id}/read", s.admin(s.adminReadMessage))
+	mux.HandleFunc("POST /api/admin/messages/{id}/reply", s.admin(s.adminReplyMessage))
 	mux.HandleFunc("GET /api/admin/settings", s.admin(s.adminGetSettings))
 	mux.HandleFunc("PUT /api/admin/settings", s.admin(s.adminSaveSettings))
 

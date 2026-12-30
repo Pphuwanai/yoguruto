@@ -7,10 +7,11 @@ import type { Me } from "@/lib/types";
 import { ColdStart, SetupMissing, Toaster, toast } from "@/lib/ui";
 import Today from "./Today";
 import { Shifts, MonthView, Forgot } from "./Views";
+import { Messages } from "./Messages";
 
 type Phase = "boot" | "gate" | "app" | "fail";
-type Tab = "today" | "shifts" | "month" | "forgot";
-const TABS: [Tab, string][] = [["today", "วันนี้"], ["shifts", "ตารางกะ"], ["month", "สรุปเดือน"], ["forgot", "ลืมเช็คอิน"]];
+type Tab = "today" | "shifts" | "month" | "forgot" | "messages";
+const TABS: [Tab, string][] = [["today", "วันนี้"], ["shifts", "ตารางกะ"], ["month", "สรุปเดือน"], ["forgot", "ลืมเช็คอิน"], ["messages", "ข้อความ"]];
 
 export default function EmployeeApp() {
   const [phase, setPhase] = useState<Phase>("boot");
@@ -28,6 +29,8 @@ export default function EmployeeApp() {
     setMe(r);
     return r;
   }, []);
+
+  const repliesSeen = useCallback(() => setMe((m) => (m && m.unseen_replies ? { ...m, unseen_replies: 0 } : m)), []);
 
   const start = useCallback(async () => {
     if (!store.get(DEVICE_KEY)) { setPhase("gate"); return; }
@@ -101,11 +104,13 @@ export default function EmployeeApp() {
         {tab === "shifts" && <Shifts me={me} />}
         {tab === "month" && <MonthView me={me} />}
         {tab === "forgot" && <Forgot me={me} reload={loadMe} />}
+        {tab === "messages" && <Messages onSeen={repliesSeen} />}
       </main>
       <nav className="tabs" role="tablist" aria-label="เมนู">
         {TABS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)}>
             {label}{k === "forgot" && pendingReq && <span className="dot" aria-label="มีคำขอรออนุมัติ" />}
+            {k === "messages" && me.unseen_replies > 0 && <span className="dot" aria-label="เจ้าของร้านตอบข้อความแล้ว" />}
           </button>
         ))}
       </nav>

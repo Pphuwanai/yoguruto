@@ -195,11 +195,16 @@ func (s *Server) adminStatus(ctx context.Context, _ *http.Request, _ *owner) (an
 	if err != nil {
 		return nil, err
 	}
+	nm, err := s.st.CountUnreadMessages(ctx)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	return map[string]any{
 		"has_vapid": as.VAPIDPublic != nil, "api_url": as.APIURL, "last_cron_at": tsp(as.LastTickAt),
 		"last_push_at": tsp(as.LastPushAt), "last_push_result": as.LastPushResult, "now": ts(now),
 		"today": schedule.FormatDate(schedule.Today(now)), "pending_attendance": na, "pending_requests": nr,
+		"unread_messages": nm,
 	}, nil
 }
 

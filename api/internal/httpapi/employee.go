@@ -220,13 +220,17 @@ func (s *Server) empMe(ctx context.Context, _ *http.Request, token string) (any,
 	if err != nil {
 		return nil, err
 	}
+	unseen, err := s.st.CountUnseenReplies(ctx, e.ID)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"ok": true, "now": ts(now), "today": todayS,
 		"employee": map[string]any{"id": e.ID, "name": e.Name, "nickname": e.Nickname, "emp_type": e.EmpType},
 		"settings": map[string]any{"grace_minutes": st.GraceMinutes, "notify_before_minutes": st.NotifyBeforeMinutes,
 			"standard_minutes": st.StandardMinutes, "shop_name": st.ShopName},
 		"branches": branches, "shift_today": shiftToday, "attendance_today": attToday,
-		"upcoming": upcoming, "requests": jr, "push_enabled": push,
+		"upcoming": upcoming, "requests": jr, "push_enabled": push, "unseen_replies": unseen,
 	}, nil
 }
 

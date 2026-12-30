@@ -60,12 +60,14 @@ sliding). Errors for owner endpoints:
 | method & path | body / query | SQL |
 |---|---|---|
 | `POST /api/employee/activate` (no token needed) | `{pin, user_agent}` | `emp_activate(pin, user_agent)` → `{ok, token, employee:{id,name,nickname}}` |
-| `GET  /api/employee/me` | – | `emp_me(token)` |
+| `GET  /api/employee/me` | – | `emp_me(token)`; also `unseen_replies` (owner replies not yet seen) |
 | `POST /api/employee/check-in` | `{lat, lng, accuracy}` | `emp_check_in(token, lat, lng, accuracy)` |
 | `POST /api/employee/forgot` | `{date, time, reason}` | `emp_request_forgot(token, date, time, reason)` |
 | `GET  /api/employee/month?month=YYYY-MM-DD` | month optional | `emp_month(token, month)` |
 | `POST /api/employee/push` | `{endpoint, p256dh, auth}` | `emp_save_push(token, endpoint, p256dh, auth)` |
 | `POST /api/employee/push/test` | – | `emp_test_push(token)` |
+| `GET  /api/employee/messages` | – | own named messages, newest first: `{ok, messages:[{id, body, created_at, reply, replied_at, new_reply}]}`; marks replies seen |
+| `POST /api/employee/messages` | `{body, anonymous}` | `{ok, anonymous}`. Anonymous: no employee/device stored, `created_at` = the day only, cannot be replied to. Max 10 per device per 24 h (in memory) |
 
 ### Owner (session token)
 | method & path | body / query | SQL | 200 response |
@@ -74,7 +76,7 @@ sliding). Errors for owner endpoints:
 | `POST /api/admin/logout` | – | delete session | `{ok:true}` |
 | `GET  /api/admin/me` | – | session lookup | `{email}` |
 | `POST /api/admin/password` | `{current, new}` | `owner_set_password(owner_id, current, new)` | `{ok:true}`; wrong current → 400 |
-| `GET  /api/admin/status` | – | `admin_status()` | object: `api_url, last_cron_at, last_push_at, last_push_result, has_vapid, now, today, pending_attendance, pending_requests` |
+| `GET  /api/admin/status` | – | `admin_status()` | object: `api_url, last_cron_at, last_push_at, last_push_result, has_vapid, now, today, pending_attendance, pending_requests, unread_messages` |
 | `GET  /api/admin/day?date=` | | `admin_day(date)` | array of rows (columns of `admin_day`) |
 | `GET  /api/admin/shifts?from=&to=` | | `admin_shifts(from,to)` | array |
 | `PUT  /api/admin/shifts` | `{employee_id, date, start, end, branch_id}` | `admin_save_shift` | `{ok:true}` |
@@ -94,6 +96,9 @@ sliding). Errors for owner endpoints:
 | `POST /api/admin/employees/{id}/revoke` | | `admin_revoke_device(id)` | `{ok:true}` |
 | `GET  /api/admin/branches` | | `admin_list_branches()` | array |
 | `POST /api/admin/branches` | branch object (with `id` to update) | `admin_save_branch(p jsonb)` | `{id}` |
+| `GET  /api/admin/messages` | | | array `{id, employee_id, name, nickname, anonymous, body, created_at, date_only, read_at, reply, replied_at, can_reply}`, newest first |
+| `POST /api/admin/messages/{id}/read` | | | `{ok:true}` |
+| `POST /api/admin/messages/{id}/reply` | `{reply}` | | `{ok:true}`; replaces an earlier reply and queues a push (kind `message`) to the sender; anonymous → 400 |
 | `GET  /api/admin/settings` | | `admin_get_settings()` | object |
 | `PUT  /api/admin/settings` | settings object (partial ok) | `admin_save_settings(p jsonb)` | `{ok:true}` |
 

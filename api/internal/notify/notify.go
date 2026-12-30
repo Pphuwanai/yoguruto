@@ -23,9 +23,10 @@ import (
 
 // Kinds.
 const (
-	KindStart = "start"
-	KindEnd   = "end"
-	KindTest  = "test"
+	KindStart   = "start"
+	KindEnd     = "end"
+	KindTest    = "test"
+	KindMessage = "message" // owner replied to a message
 )
 
 // Test push texts and cooldown.

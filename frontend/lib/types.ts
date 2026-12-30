@@ -21,6 +21,7 @@ export interface Me {
   upcoming: { work_date: string; start_time: string; end_time: string; branch_name: string | null }[];
   requests: MeRequest[];
   push_enabled: boolean;
+  unseen_replies: number;
 }
 export interface EmpMonth {
   month: string;
@@ -30,10 +31,12 @@ export interface EmpMonth {
 }
 export interface OutOfRange { error: string; branch_name: string; distance_m: number; radius_m: number }
 
+export interface EmpMessage { id: number; body: string; created_at: string; reply: string | null; replied_at: string | null; new_reply: boolean }
+
 /* ---- owner ---- */
 export interface AdminStatus {
   api_url: string | null; last_cron_at: string | null; last_push_at: string | null; last_push_result: string | null;
-  has_vapid: boolean; now: string; today: string; pending_attendance: number; pending_requests: number;
+  has_vapid: boolean; now: string; today: string; pending_attendance: number; pending_requests: number; unread_messages: number;
 }
 export interface Branch { id: number | null; name: string; lat: number | string | null; lng: number | string | null; radius_m: number; active: boolean }
 export interface Employee {
@@ -59,4 +62,8 @@ export interface DetailRow {
   employee_id: number; name: string; emp_type: EmpType; work_date: string; branch_name: string | null; start_time: string | null; end_time: string | null;
   check_in_at: string | null; state: string; source: string | null; late_min: number; break_min: number; worked_min: number; ot_min: number;
   pay_regular: number; pay_ot: number; late_deduct: number;
+}
+export interface OwnerMessage {
+  id: number; employee_id: number | null; name: string | null; nickname: string | null; anonymous: boolean; body: string;
+  created_at: string; date_only: boolean; read_at: string | null; reply: string | null; replied_at: string | null; can_reply: boolean;
 }
