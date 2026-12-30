@@ -76,7 +76,7 @@ export function Messages({ onSeen }: { onSeen: () => void }) {
       {list === null ? (!loadErr && <p className="muted">กำลังโหลด…</p>) : list.length ? (
         <ul className="msg-list">
           {list.map((m) => (
-            <li key={m.id} className="msg">
+            <li key={m.id} className="msg-card">
               <div className="msg-meta">{dmTime(m.created_at)}</div>
               <p className="msg-body">{m.body}</p>
               {m.reply ? (
