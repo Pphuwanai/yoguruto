@@ -5,10 +5,30 @@ body { min-height: 100dvh; }
   .brand { font-family: var(--digits); font-weight: 700; font-size: 18px; letter-spacing: .02em; }
   .who { font-size: 15px; color: var(--ink-soft); }
   .top-right { display: inline-flex; align-items: center; gap: 10px; }
-  .refresh-btn { width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--paper); color: var(--ink); cursor: pointer; padding: 0; }
-  .refresh-btn:disabled { opacity: .6; cursor: default; }
-  .refresh-btn .spin { animation: refresh-spin .8s linear infinite; }
+  .refresh-btn {
+    position: relative; width: 40px; height: 40px; padding: 0; display: inline-grid; place-items: center;
+    border: 0; border-radius: 50%; cursor: pointer; color: var(--ink);
+    background: linear-gradient(180deg, var(--paper), var(--milk));
+    box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(30, 35, 71, .06), 0 4px 12px -4px rgba(30, 35, 71, .14);
+    transition: transform .15s ease, box-shadow .2s ease, color .2s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* bigger hit area for thumbs without a bigger circle */
+  .refresh-btn::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+  .refresh-btn svg { transition: transform .45s cubic-bezier(.3, 1.4, .5, 1); }
+  @media (hover: hover) {
+    .refresh-btn:hover { color: var(--stamp); box-shadow: 0 0 0 1px var(--line-strong), 0 2px 4px rgba(30, 35, 71, .08), 0 6px 16px -4px rgba(30, 35, 71, .18); }
+    .refresh-btn:hover svg { transform: rotate(60deg); }
+  }
+  .refresh-btn:active { transform: scale(.9); }
+  .refresh-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .refresh-btn:disabled { cursor: default; color: var(--stamp); }
+  .refresh-btn .spin { animation: refresh-spin .7s cubic-bezier(.5, .1, .5, .9) infinite; }
   @keyframes refresh-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .refresh-btn, .refresh-btn svg { transition: none; }
+    .refresh-btn .spin { animation-duration: 2s; }
+  }
 
   /* today */
   .today-date { font-size: 26px; font-weight: 600; }
