@@ -2,9 +2,9 @@
 import { useEffect, useState } from "react";
 import { admDel, admGet, admPost, admPut } from "@/lib/api";
 import { addDays, dayLong, dayShort, dm, dur, hm, minutesBetween, mondayOf, timeHM } from "@/lib/fmt";
-import type { DayRow, Employee, ShiftRow } from "@/lib/types";
+import type { DayRow, Employee, Leave, LeaveKind, ShiftRow } from "@/lib/types";
 import { ErrorBox, Modal, toast, useLoad } from "@/lib/ui";
-import { TYPE, empName, useAction, useAdmin } from "./ctx";
+import { LEAVE_KINDS, TYPE, empName, leaveLabel, leaveShort, useAction, useAdmin } from "./ctx";
 
 export function SystemBanner() {
   const { status: st } = useAdmin();
@@ -135,12 +135,17 @@ export function ViewSchedule() {
   const { settings: st } = ctx;
   const mon = ctx.nav.week || mondayOf(ctx.today);
   const days = [...Array(7)].map((_, i) => addDays(mon, i));
-  const q = useLoad(`sched|${mon}`, () => admGet<ShiftRow[]>("/shifts", { from: days[0], to: days[6] }));
+  const q = useLoad(`sched|${mon}`, async () => {
+    const [shifts, leaves] = await Promise.all([admGet<ShiftRow[]>("/shifts", { from: days[0], to: days[6] }),
+      admGet<Leave[]>("/leaves", { from: days[0], to: days[6] }).catch(() => [] as Leave[])]); // older API: no leaves
+    return { shifts, leaves };
+  });
   const [dlg, setDlg] = useState<{ emp: Employee; day: string } | null>(null);
   const { busy, run } = useAction();
   const emps = ctx.employees.filter((e) => e.active);
-  const shifts = q.data || [];
+  const shifts = q.data?.shifts || [];
   const map = new Map(shifts.map((s) => [`${s.employee_id}|${s.work_date}`, s]));
+  const leaveMap = new Map((q.data?.leaves || []).map((l) => [`${l.employee_id}|${l.work_date}`, l]));
   const usedTimes = [...new Set(shifts.map((s) => `${hm(s.start_time)}–${hm(s.end_time)}`))];
   const branchName = (id: number | null) => ctx.branches.find((b) => b.id === id)?.name || "";
   const go = (m: string) => ctx.setNav({ week: m });
@@ -179,6 +184,11 @@ export function ViewSchedule() {
                     {days.map((d) => {
                       const s = map.get(`${e.id}|${d}`);
                       const past = d < ctx.today ? "past" : "";
+                      const lv = leaveMap.get(`${e.id}|${d}`);
+                      if (!s && lv) return (
+                        <td key={d}><button className={`cell leave ${past}`} data-e={e.id} data-d={d} aria-label={`วันหยุด ${e.name} ${dayShort(d)}`} onClick={() => setDlg({ emp: e, day: d })}>
+                          <span className="lv">{leaveShort(lv)}</span>{lv.kind === "other" && lv.note && <span className="br">{lv.note}</span>}
+                        </button></td>);
                       if (!s) return <td key={d}><button className={`cell ${past}`} data-e={e.id} data-d={d} aria-label={`เพิ่มกะ ${e.name} ${dayShort(d)}`} onClick={() => setDlg({ emp: e, day: d })}>+</button></td>;
                       const len = minutesBetween(hm(s.start_time), hm(s.end_time));
                       const ot = len > st.standard_minutes;
@@ -198,7 +208,7 @@ export function ViewSchedule() {
           <p className="muted" style={{ marginTop: 10, fontSize: 14 }}>กดช่องเพื่อลงหรือแก้กะ กรอบสีเหลืองคือกะที่ยาวเกิน {dur(st.standard_minutes)} (มี OT)</p>
         </>
       ) : <div className="notice">ยังไม่มีพนักงาน <a href="#staff">เพิ่มพนักงาน</a> ก่อนลงกะ</div>}
-      {dlg && <ShiftDialog emp={dlg.emp} day={dlg.day} s={map.get(`${dlg.emp.id}|${dlg.day}`)} usedTimes={usedTimes}
+      {dlg && <ShiftDialog emp={dlg.emp} day={dlg.day} s={map.get(`${dlg.emp.id}|${dlg.day}`)} leave={leaveMap.get(`${dlg.emp.id}|${dlg.day}`)} usedTimes={usedTimes}
         onClose={() => setDlg(null)} onChanged={() => { setDlg(null); q.reload(); }} />}
     </>
   );
@@ -216,9 +226,13 @@ function ShiftCalc({ start, end }: { start: string; end: string }) {
 }
 export { ShiftCalc };
 
-function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
-  emp: Employee; day: string; s?: ShiftRow; usedTimes: string[]; onClose: () => void; onChanged: () => void }) {
-  const { branches } = useAdmin();
+function ShiftDialog({ emp, day, s, leave, usedTimes, onClose, onChanged }: {
+  emp: Employee; day: string; s?: ShiftRow; leave?: Leave; usedTimes: string[]; onClose: () => void; onChanged: () => void }) {
+  const { branches, confirm } = useAdmin();
+  // a day is either a shift or a day off / leave (counted only, never paid or deducted)
+  const [mode, setMode] = useState<"shift" | "leave">(leave && !s ? "leave" : "shift");
+  const [kind, setKind] = useState<LeaveKind>(leave?.kind || "weekly");
+  const [note, setNote] = useState(leave?.kind === "other" ? leave.note || "" : "");
   const active = branches.filter((b) => b.active);
   const presets = [...new Set(["10:00–19:00", ...usedTimes])].slice(0, 6);
   const [start, setStart] = useState(s ? hm(s.start_time) : "10:00");
@@ -255,10 +269,36 @@ function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
   const del = async () => {
     if ((await run(() => admDel("/shifts", { employee_id: emp.id, date: day }))) !== undefined) { toast("ลบกะแล้ว"); onChanged(); }
   };
+  const saveLeave = async () => {
+    if (s && !(await confirm(<>กะ {hm(s.start_time)}–{hm(s.end_time)} ของวันนี้จะถูกลบ แล้วลงเป็นวันหยุดแทน</>, "ลงวันหยุด"))) return;
+    if (kind === "other" && !note.trim()) { toast("กรุณาระบุเหตุผลการลา"); return; }
+    const body = { employee_id: emp.id, date: day, kind, note: kind === "other" ? note.trim() : "" };
+    if ((await run(() => admPut("/leaves", body))) !== undefined) { toast("ลงวันหยุดแล้ว"); onChanged(); }
+  };
+  const delLeave = async () => {
+    if ((await run(() => admDel("/leaves", { employee_id: emp.id, date: day }))) !== undefined) { toast("ลบวันหยุดแล้ว"); onChanged(); }
+  };
   return (
     <Modal onClose={onClose} label="กะทำงาน">
-      <form className="dlg-body" id="sForm" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form className="dlg-body" id="sForm" onSubmit={(e) => { e.preventDefault(); void (mode === "leave" ? saveLeave() : save()); }}>
         <h2 style={{ fontSize: 20 }}>{empName(emp)}</h2><p className="muted" style={{ marginTop: -8 }}>{dayLong(day)}</p>
+        <div className="seg" role="radiogroup" aria-label="ประเภท" style={{ justifySelf: "start" }}>
+          <label><input type="radio" name="sMode" id="sModeShift" checked={mode === "shift"} onChange={() => setMode("shift")} />กะทำงาน</label>
+          <label><input type="radio" name="sMode" id="sModeLeave" checked={mode === "leave"} onChange={() => setMode("leave")} />วันหยุด / ลา</label>
+        </div>
+        {mode === "leave" ? <>
+          <div className="leave-kinds" role="radiogroup" aria-label="ประเภทวันหยุด">
+            {LEAVE_KINDS.map(([k, label]) => (
+              <label key={k} className={`leave-kind${kind === k ? " on" : ""}`}>
+                <input type="radio" name="lKind" value={k} id={`lKind-${k}`} checked={kind === k} onChange={() => setKind(k)} />{label}
+              </label>
+            ))}
+          </div>
+          {kind === "other" && <label className="field">เหตุผลการลา
+            <input type="text" id="lNote" maxLength={200} required placeholder="เช่น ลากิจ, งานบวช, ธุระครอบครัว" value={note} onChange={(e) => setNote(e.target.value)} /></label>}
+          <p className="muted" style={{ fontSize: 14 }}>ใช้นับจำนวนวันหยุดในสรุปเดือนเท่านั้น ไม่หักเงิน{s ? " · กะของวันนี้จะถูกลบ" : ""}</p>
+        </> : <>
+        {leave && <div className="notice">วันนี้ลงเป็น{leaveLabel(leave)}ไว้ ถ้าบันทึกกะ วันหยุดจะถูกยกเลิก</div>}
         <div className="presets">{presets.map((p) => (
           <button type="button" key={p} data-p={p} onClick={() => { const [a, z] = p.split("–"); setStart(a); setEnd(z); }}>{p}</button>))}</div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -283,12 +323,21 @@ function ShiftDialog({ emp, day, s, usedTimes, onClose, onChanged }: {
               : "ถ้าไม่ติ๊ก จะใช้เวลาเช็คอินเดิมกับกะใหม่ (อาจกลายเป็นมาสาย/มาก่อน) และพนักงานเช็คอินซ้ำวันนี้ไม่ได้"}</span>
           </div>
         ) : <div className="notice warn">พนักงานเช็คอินวันนี้แล้ว{inAt ? ` ตอน ${inAt} น.` : ""} ถ้าแก้เวลากะ ระบบจะคำนวณสายและเงินใหม่ตามเวลากะใหม่</div>)}
+        </>}
       </form>
-      <div className="dlg-actions">
-        {s && <button className="btn btn-danger" id="sDel" style={{ marginRight: "auto" }} disabled={busy} onClick={() => void del()}>ลบกะ</button>}
-        <button className="btn btn-quiet" onClick={onClose}>ยกเลิก</button>
-        <button className="btn" id="sSave" disabled={busy} onClick={() => void save()}>บันทึก</button>
-      </div>
+      {mode === "leave" ? (
+        <div className="dlg-actions">
+          {leave && <button className="btn btn-danger" id="lDel" style={{ marginRight: "auto" }} disabled={busy} onClick={() => void delLeave()}>ลบวันหยุด</button>}
+          <button className="btn btn-quiet" onClick={onClose}>ยกเลิก</button>
+          <button className="btn" id="lSave" disabled={busy} onClick={() => void saveLeave()}>บันทึกวันหยุด</button>
+        </div>
+      ) : (
+        <div className="dlg-actions">
+          {s && <button className="btn btn-danger" id="sDel" style={{ marginRight: "auto" }} disabled={busy} onClick={() => void del()}>ลบกะ</button>}
+          <button className="btn btn-quiet" onClick={onClose}>ยกเลิก</button>
+          <button className="btn" id="sSave" disabled={busy} onClick={() => void save()}>บันทึก</button>
+        </div>
+      )}
     </Modal>
   );
 }

@@ -42,3 +42,6 @@ Shop: Yoguruto (yogurt shop), 2 branches, ~5 staff. UI language: **Thai**. Time 
   * Full-time: the salary already covers the holiday, so they get one extra hour's pay (salary ÷ 30 ÷ 8) per regular
     hour, and OT × 2. Late deduction still applies.
   * Copying last week's shifts never copies the holiday flag; approving a check-in keeps it.
+* Days off / leave (วันหยุด / วันลา): the owner records dates per employee with a type: หยุดประจำสัปดาห์ (weekly day off), ลาป่วย (sick), ลาพักร้อน (vacation) or ลาอื่นๆ (other, reason required). They are only counted
+  in the month summary (full-time usually get 4 a month; the owner judges). No pay effect, not absent. A day is either
+  a shift or a leave: saving one removes the other.

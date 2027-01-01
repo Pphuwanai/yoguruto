@@ -149,3 +149,14 @@ table.mgrid { border-collapse: separate; border-spacing: 0; background: var(--pa
 .mgrid-legend { margin-top: 10px; font-size: 13px; line-height: 2; }
 .lg { display: inline-block; min-width: 26px; padding: 0 5px; margin: 0 2px 0 8px; border-radius: 4px; text-align: center; font-family: var(--digits); font-weight: 700; }
 .lg:first-child { margin-left: 0; }
+
+/* days off / leave */
+.cell.leave { border-style: solid; border-color: #9aa3bd; background: #eef0f5; color: var(--ink-soft); font-size: 14px; line-height: 1.25; padding: 6px 4px; }
+.cell.leave .lv { display: block; font-weight: 700; color: var(--ink); }
+.cell.leave .br { font-size: 12px; display: block; }
+.mgrid .st-leave, .lg.st-leave { background: #e4e8f1; color: #4a5275; font-family: var(--font); font-size: 12px; }
+.leave-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 16px; font-size: 14px; }
+.leave-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.leave-kind { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); cursor: pointer; font-weight: 500; }
+.leave-kind input { width: 18px; height: 18px; flex: none; }
+.leave-kind.on { border-color: var(--ink); background: #eef0f5; }

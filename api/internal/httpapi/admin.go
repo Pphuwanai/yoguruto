@@ -424,13 +424,23 @@ func (s *Server) adminMonthSummary(ctx context.Context, r *http.Request, _ *owne
 		PayHoliday     float64 `json:"pay_holiday"`
 		HolidayDays    int     `json:"holiday_days"`
 		NetPay         float64 `json:"net_pay"`
+		LeaveDays      int     `json:"leave_days"` // days off recorded by the owner (counted only)
+	}
+	last := schedule.AddDays(schedule.NextMonthStart(mustDate(m)), -1)
+	leaves, err := s.st.ListLeaves(ctx, m, schedule.FormatDate(last), nil)
+	if err != nil {
+		return nil, err
+	}
+	leaveDays := map[int]int{}
+	for _, l := range leaves {
+		leaveDays[l.EmployeeID]++
 	}
 	out := []jSum{}
 	for _, x := range payroll.MonthSummary(emps, rows) {
 		e := x.Employee
 		out = append(out, jSum{e.ID, e.Name, nz(e.Nickname), e.Type, e.HourlyRate, e.MonthlySalary, e.LateRatePerMin,
 			x.DaysWorked, x.DaysAbsent, x.DaysPending, x.WorkedMin, x.RegMin, x.OTMin, x.LateDays, x.LateMin,
-			x.PayRegular.Float(), x.PayOT.Float(), x.LateDeduct.Float(), x.PayHoliday.Float(), x.HolidayDays, x.NetPay.Float()})
+			x.PayRegular.Float(), x.PayOT.Float(), x.LateDeduct.Float(), x.PayHoliday.Float(), x.HolidayDays, x.NetPay.Float(), leaveDays[e.ID]})
 	}
 	return out, nil
 }

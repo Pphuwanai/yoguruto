@@ -40,3 +40,5 @@ export function useAction() {
   }, []);
   return { busy, run };
 }
+
+export { LEAVE_KINDS, leaveLabel, leaveShort } from "@/lib/leave";

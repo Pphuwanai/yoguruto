@@ -2,9 +2,9 @@
 import { useState } from "react";
 import { admGet } from "@/lib/api";
 import { addMonths, baht, dayShort, downloadText, hm, hours, monthName, num2, timeHM, toCSV } from "@/lib/fmt";
-import type { DetailRow, SummaryRow } from "@/lib/types";
+import type { DetailRow, Leave, SummaryRow } from "@/lib/types";
 import { ErrorBox, useLoad } from "@/lib/ui";
-import { TYPE, empName, useAdmin } from "./ctx";
+import { LEAVE_KINDS, TYPE, empName, leaveLabel, leaveShort, useAdmin } from "./ctx";
 import { SystemBanner } from "./DayViews";
 
 const ST_LABEL: Record<string, string> = { present: "ตรงเวลา", late: "สาย", absent: "ขาด", pending: "รออนุมัติ", rejected: "ไม่อนุมัติ" };
@@ -28,8 +28,10 @@ export function ViewMonth() {
   const ctx = useAdmin();
   const m = ctx.nav.month || ctx.today.slice(0, 7) + "-01";
   const q = useLoad(`month|${m}`, async () => {
-    const [sum, det] = await Promise.all([admGet<SummaryRow[]>("/month/summary", { month: m }), admGet<DetailRow[]>("/month/detail", { month: m })]);
-    return { sum, det };
+    const days = monthDays(m);
+    const [sum, det, leaves] = await Promise.all([admGet<SummaryRow[]>("/month/summary", { month: m }), admGet<DetailRow[]>("/month/detail", { month: m }),
+      admGet<Leave[]>("/leaves", { from: days[0], to: days[days.length - 1] }).catch(() => [] as Leave[])]); // older API: no leaves
+    return { sum, det, leaves };
   });
   const who = ctx.nav.openEmp; // null = everyone
   const go = (mm: string) => ctx.setNav({ month: mm });
@@ -42,9 +44,10 @@ export function ViewMonth() {
   const csvSummary = () => {
     if (!d) return;
     const rows: (string | number)[][] = [["เดือน", "พนักงาน", "ชื่อเล่น", "ประเภท", "ค่าแรง/ชม.", "เงินเดือน", "หักสาย/นาที", "วันทำงาน", "ขาด", "รออนุมัติ",
-      "ชม.ทำงาน(หักพัก)", "ชม.ปกติ", "ชม.OT", "สาย(ครั้ง)", "สาย(นาที)", "วันหยุดนักขัตฯ(วัน)", "ค่าแรง/เงินเดือน", "ค่าOT", "ค่าวันหยุด", "หักสาย", "สุทธิ"]];
+      "ชม.ทำงาน(หักพัก)", "ชม.ปกติ", "ชม.OT", "สาย(ครั้ง)", "สาย(นาที)", "วันหยุดนักขัตฯ(วัน)", "วันหยุด/ลา(วัน)", ...LEAVE_KINDS.map(([, label]) => `${label}(วัน)`), "ค่าแรง/เงินเดือน", "ค่าOT", "ค่าวันหยุด", "หักสาย", "สุทธิ"]];
     d.sum.forEach((r) => rows.push([ym, r.name, r.nickname || "", TYPE[r.emp_type], num2(r.hourly_rate), num2(r.monthly_salary), num2(r.late_rate_per_min),
-      r.days_worked, r.days_absent, r.days_pending, hours(r.worked_min), hours(r.reg_min), hours(r.ot_min), r.late_days, r.late_min, r.holiday_days,
+      r.days_worked, r.days_absent, r.days_pending, hours(r.worked_min), hours(r.reg_min), hours(r.ot_min), r.late_days, r.late_min, r.holiday_days, r.leave_days ?? 0,
+      ...LEAVE_KINDS.map(([k]) => d.leaves.filter((l) => l.employee_id === r.employee_id && l.kind === k).length),
       num2(r.pay_regular), num2(r.pay_ot), num2(r.pay_holiday), num2(r.late_deduct), num2(r.net_pay)]));
     downloadText(`yoguruto-สรุป-${ym}.csv`, toCSV(rows));
   };
@@ -83,21 +86,28 @@ export function ViewMonth() {
       {!d && !q.error && <p className="muted">กำลังโหลด…</p>}
       {d && pend > 0 && <div className="notice warn banner">มี {pend} วันที่ยังรออนุมัติ ยอดเงินจะเปลี่ยนหลังอนุมัติ <a href="#approve">ไปอนุมัติ</a></div>}
       {d && (person
-        ? <PersonView r={person} rows={d.det.filter((x) => x.employee_id === person.employee_id)} onBack={() => pick(null)} />
-        : <EveryoneView m={m} sum={d.sum} det={d.det} onPick={pick} />)}
+        ? <PersonView r={person} rows={d.det.filter((x) => x.employee_id === person.employee_id)}
+            leaves={d.leaves.filter((l) => l.employee_id === person.employee_id)} onBack={() => pick(null)} />
+        : <EveryoneView m={m} sum={d.sum} det={d.det} leaves={d.leaves} onPick={pick} />)}
     </>
   );
 }
 
+/** "ป่วย 1 · พักร้อน 2" (kinds with at least one day) */
+function leaveBreakdown(ls: Leave[]): string {
+  return LEAVE_KINDS.map(([k, , short]) => [short, ls.filter((l) => l.kind === k).length] as const)
+    .filter(([, n]) => n > 0).map(([s, n]) => `${s} ${n}`).join(" · ");
+}
+
 /* ---------------------------------------------------------------- everyone */
-function EveryoneView({ m, sum, det, onPick }: { m: string; sum: SummaryRow[]; det: DetailRow[]; onPick: (id: number) => void }) {
+function EveryoneView({ m, sum, det, leaves, onPick }: { m: string; sum: SummaryRow[]; det: DetailRow[]; leaves: Leave[]; onPick: (id: number) => void }) {
   const tot = sum.reduce((a, r) => a + Number(r.net_pay), 0);
   return (
     <>
       <div className="scroll-x">
-        <table className="t" style={{ minWidth: 1000 }}>
+        <table className="t" style={{ minWidth: 1060 }}>
           <thead><tr>
-            <th>พนักงาน</th><th className="num">มาทำงาน</th><th className="num">ขาด</th><th className="num">ชม.ทำงาน</th><th className="num">OT (ชม.)</th>
+            <th>พนักงาน</th><th className="num">มาทำงาน</th><th className="num">ขาด</th><th className="num">หยุด/ลา</th><th className="num">ชม.ทำงาน</th><th className="num">OT (ชม.)</th>
             <th className="num">สาย</th><th className="num">ค่าแรง/เงินเดือน</th><th className="num">ค่า OT</th><th className="num">ค่าวันหยุด</th>
             <th className="num">หักสาย</th><th className="num">สุทธิ</th></tr></thead>
           <tbody>
@@ -108,6 +118,7 @@ function EveryoneView({ m, sum, det, onPick }: { m: string; sum: SummaryRow[]; d
                   <span className="sub">{TYPE[r.emp_type]} · {r.emp_type === "part_time" ? `${baht(r.hourly_rate)} บาท/ชม.` : `หักสาย ${baht(r.late_rate_per_min)} บาท/นาที`}</span></td>
                 <td className="num">{r.days_worked}{r.days_pending > 0 && <span className="sub">รอ {r.days_pending}</span>}</td>
                 <td className="num">{r.days_absent}</td>
+                <td className="num">{r.leave_days ?? 0}{r.leave_days > 0 && <span className="sub">{leaveBreakdown(leaves.filter((l) => l.employee_id === r.employee_id))}</span>}</td>
                 <td className="num">{hours(r.worked_min)}</td>
                 <td className="num">{hours(r.ot_min)}</td>
                 <td className="num">{r.late_min} นาที<span className="sub">{r.late_days} ครั้ง</span></td>
@@ -119,20 +130,21 @@ function EveryoneView({ m, sum, det, onPick }: { m: string; sum: SummaryRow[]; d
               </tr>
             ))}
           </tbody>
-          <tfoot><tr><td colSpan={10}>รวมทั้งร้าน</td><td className="num">{baht(tot)}</td></tr></tfoot>
+          <tfoot><tr><td colSpan={11}>รวมทั้งร้าน</td><td className="num">{baht(tot)}</td></tr></tfoot>
         </table>
       </div>
       <p className="muted" style={{ marginTop: 10, fontSize: 14 }}>กดชื่อเพื่อดูรายวันของคนนั้น · ชั่วโมงทำงานหักพักแล้ว · พนักงานประจำ สุทธิ = เงินเดือน + OT + ค่าวันหยุด − หักสาย</p>
-      <MonthGrid m={m} sum={sum} det={det} onPick={onPick} />
+      <MonthGrid m={m} sum={sum} det={det} leaves={leaves} onPick={onPick} />
     </>
   );
 }
 
 /** Employees x days: who came which day, with hours or pay, plus day and month totals. */
-function MonthGrid({ m, sum, det, onPick }: { m: string; sum: SummaryRow[]; det: DetailRow[]; onPick: (id: number) => void }) {
+function MonthGrid({ m, sum, det, leaves, onPick }: { m: string; sum: SummaryRow[]; det: DetailRow[]; leaves: Leave[]; onPick: (id: number) => void }) {
   const [mode, setMode] = useState<"hours" | "pay">("hours");
   const days = monthDays(m);
   const by = new Map(det.map((x) => [`${x.employee_id}|${x.work_date}`, x]));
+  const off = new Map(leaves.map((l) => [`${l.employee_id}|${l.work_date}`, l]));
   const dayTot = days.map((day) => det.filter((x) => x.work_date === day)
     .reduce((a, x) => a + (mode === "hours" ? Number(x.worked_min) : dayPay(x)), 0));
   const anyHoliday = new Set(det.filter((x) => x.holiday).map((x) => x.work_date));
@@ -162,6 +174,8 @@ function MonthGrid({ m, sum, det, onPick }: { m: string; sum: SummaryRow[]; det:
                 <th className="who"><button className="link-btn" onClick={() => onPick(r.employee_id)}>{empName(r)}</button></th>
                 {days.map((day) => {
                   const x = by.get(`${r.employee_id}|${day}`);
+                  const lv = off.get(`${r.employee_id}|${day}`);
+                  if (!x && lv) return <td key={day} className="st-leave" title={`${dayShort(day)} · ${leaveLabel(lv)}`}>{leaveShort(lv)}</td>;
                   if (!x) return <td key={day} />;
                   const v = mode === "hours" ? hShort(x.worked_min) : money0(dayPay(x));
                   const title = `${dayShort(day)} · ${ST_LABEL[x.state] || x.state}${x.start_time ? ` · กะ ${hm(x.start_time)}–${hm(x.end_time)}` : ""}` +
@@ -187,7 +201,7 @@ function MonthGrid({ m, sum, det, onPick }: { m: string; sum: SummaryRow[]; det:
       </div>
       <p className="muted mgrid-legend">
         <span className="lg st-present">8</span> มาทำงาน (ชม.) <span className="lg st-late">8</span> สาย <span className="lg st-absent">ขาด</span> ไม่มา
-        <span className="lg st-pending">รอ</span> รออนุมัติ <span className="lg hol">8</span> วันหยุดนักขัตฯ ×2 · <b>+2</b> = OT
+        <span className="lg st-pending">รอ</span> รออนุมัติ <span className="lg st-leave">หยุด</span> วันหยุด/ลา <span className="lg hol">8</span> วันหยุดนักขัตฯ ×2 · <b>+2</b> = OT
         {mode === "pay" && <><br />ค่าแรงรายวันของพนักงานประจำนับเฉพาะ OT + ค่าวันหยุด − หักสาย เงินเดือนรวมอยู่ในช่อง &quot;รวม&quot; ท้ายแถว</>}
         <br />ชี้หรือแตะค้างที่ช่องเพื่อดูรายละเอียด
       </p>
@@ -196,7 +210,7 @@ function MonthGrid({ m, sum, det, onPick }: { m: string; sum: SummaryRow[]; det:
 }
 
 /* ---------------------------------------------------------------- one person */
-function PersonView({ r, rows, onBack }: { r: SummaryRow; rows: DetailRow[]; onBack: () => void }) {
+function PersonView({ r, rows, leaves, onBack }: { r: SummaryRow; rows: DetailRow[]; leaves: Leave[]; onBack: () => void }) {
   const ft = r.emp_type === "full_time";
   const sumOf = (f: (x: DetailRow) => number) => rows.reduce((a, x) => a + f(x), 0);
   return (
@@ -211,9 +225,14 @@ function PersonView({ r, rows, onBack }: { r: SummaryRow; rows: DetailRow[]; onB
         <div><div className="n">{hours(r.worked_min)}</div><div className="k">ชม.ทำงาน</div></div>
         <div><div className="n">{hours(r.ot_min)}</div><div className="k">ชม. OT</div></div>
         <div><div className="n">{r.days_absent}</div><div className="k">วันขาด</div></div>
+        <div><div className="n">{leaves.length}</div><div className="k">วันหยุด/ลา{leaves.length > 0 ? ` (${leaveBreakdown(leaves)})` : ""}</div></div>
         <div><div className="n">{r.holiday_days}</div><div className="k">วันนักขัตฯ</div></div>
         <div className="money"><div className="n">{baht(r.net_pay)}</div><div className="k">ต้องจ่ายเดือนนี้</div></div>
       </div>
+      {leaves.length > 0 && (
+        <p className="leave-list"><b>วันหยุด/ลา {leaves.length} วัน:</b>{" "}
+          {leaves.map((l) => <span key={l.work_date} className="chip">{dayShort(l.work_date)} · {leaveLabel(l)}</span>)}</p>
+      )}
       {rows.length ? (
         <div className="scroll-x">
           <table className="t" style={{ minWidth: 860 }}>

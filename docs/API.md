@@ -82,13 +82,16 @@ sliding). Errors for owner endpoints:
 | `PUT  /api/admin/shifts` | `{employee_id, date, start, end, branch_id, reset_checkin?, holiday?}` | `admin_save_shift` | `{ok:true}`; with `reset_checkin:true` also deletes that day's check-in and returns `checkin_removed`; if one was removed the employee gets a push (kind `decision`) to check in again |
 | `DELETE /api/admin/shifts?employee_id=&date=` | | `admin_delete_shift` | `{ok:true}` |
 | `POST /api/admin/shifts/copy-week` | `{src_monday, dst_monday}` | `admin_copy_week` | `{count}` |
+| `GET  /api/admin/leaves?from=&to=` | | | `[{employee_id, work_date, kind, note}]` days off / leave the owner recorded (counted only, never paid or deducted) |
+| `PUT  /api/admin/leaves` | `{employee_id, date, kind?, note?}` | | `{ok:true}`; records a day off and deletes that day's shift (a day is a shift or a leave; saving a shift deletes the leave). kind: `weekly` (default, หยุดประจำสัปดาห์) · `sick` (ลาป่วย) · `vacation` (ลาพักร้อน) · `other` (ลาอื่นๆ, note required as the reason). note ≤ 200 chars |
+| `DELETE /api/admin/leaves?employee_id=&date=` | | | `{ok:true}` |
 | `GET  /api/admin/pending` | | `admin_pending()` | `{attendance:[...], requests:[...]}` |
 | `POST /api/admin/attendance/{id}/approve` | `{start, end, branch_id}` | `admin_approve_attendance` | `{ok:true}`; queues a push (kind `decision`) to the employee |
 | `POST /api/admin/attendance/{id}/reject` | | `admin_reject_attendance` | `{ok:true}`; queues a push (kind `decision`) unless it was already rejected |
 | `DELETE /api/admin/attendance/{id}` | | `admin_delete_attendance` | `{ok:true}` |
 | `PUT  /api/admin/attendance` | `{employee_id, date, time}` | `admin_set_checkin` | `{ok:true}` |
 | `POST /api/admin/requests/{id}/decide` | `{approve, time, start, end, branch_id}` | `admin_decide_request` | `{ok:true}`; queues a push (kind `decision`) to the employee, approved or rejected |
-| `GET  /api/admin/month/summary?month=` | | `admin_month_summary(month)` | array; includes `pay_holiday`, `holiday_days` (net_pay includes holiday pay) |
+| `GET  /api/admin/month/summary?month=` | | `admin_month_summary(month)` | array; includes `pay_holiday`, `holiday_days` (net_pay includes holiday pay), `leave_days` |
 | `GET  /api/admin/month/detail?month=` | | `admin_month_detail(month)` | array; includes `holiday`, `pay_holiday` |
 | `GET  /api/admin/employees` | | `admin_list_employees()` | array |
 | `POST /api/admin/employees` | employee object (with `id` to update) | `admin_save_employee(p jsonb)` | `{id}` |

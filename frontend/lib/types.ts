@@ -56,7 +56,7 @@ export interface Pending { attendance: PendingAtt[]; requests: PendingReq[] }
 export interface SummaryRow {
   employee_id: number; name: string; nickname: string | null; emp_type: EmpType; hourly_rate: number; monthly_salary: number; late_rate_per_min: number;
   days_worked: number; days_absent: number; days_pending: number; worked_min: number; reg_min: number; ot_min: number; late_days: number; late_min: number;
-  pay_regular: number; pay_ot: number; late_deduct: number; pay_holiday: number; holiday_days: number; net_pay: number;
+  pay_regular: number; pay_ot: number; late_deduct: number; pay_holiday: number; holiday_days: number; net_pay: number; leave_days: number;
 }
 export interface DetailRow {
   employee_id: number; name: string; emp_type: EmpType; work_date: string; branch_name: string | null; start_time: string | null; end_time: string | null;
@@ -67,3 +67,7 @@ export interface OwnerMessage {
   id: number; employee_id: number | null; name: string | null; nickname: string | null; anonymous: boolean; body: string;
   created_at: string; date_only: boolean; read_at: string | null; reply: string | null; replied_at: string | null; can_reply: boolean;
 }
+
+/** a day off / leave the owner recorded (counted only) */
+export type LeaveKind = "weekly" | "sick" | "vacation" | "other";
+export interface Leave { employee_id: number; work_date: string; kind: LeaveKind; note: string | null }

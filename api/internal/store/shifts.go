@@ -118,6 +118,10 @@ func (s *Store) upsertShift(ctx context.Context, sh Shift, keepBranch, setHolida
 		sh.EmployeeID, sh.WorkDate, sh.StartTime, sh.EndTime, sh.BranchID, keepBranch, sh.Holiday, setHoliday); err != nil {
 		return mapErr(err)
 	}
+	// a day is either a shift or a leave
+	if _, err := s.q.ExecContext(ctx, `delete from leaves where employee_id = $1 and work_date = $2::date`, sh.EmployeeID, sh.WorkDate); err != nil {
+		return mapErr(err)
+	}
 	if !existed || endChanged {
 		if err := s.deleteNotification(ctx, sh.EmployeeID, sh.WorkDate, "end"); err != nil {
 			return err
@@ -156,3 +160,4 @@ func (s *Store) InsertShiftsIfAbsent(ctx context.Context, shifts []Shift) (int, 
 	}
 	return n, nil
 }
+
