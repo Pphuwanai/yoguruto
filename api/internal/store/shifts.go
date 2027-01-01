@@ -161,3 +161,37 @@ func (s *Store) InsertShiftsIfAbsent(ctx context.Context, shifts []Shift) (int, 
 	return n, nil
 }
 
+// TeamShift is one coworker's shift as staff may see it: name, times and branch only.
+type TeamShift struct {
+	WorkDate   string // YYYY-MM-DD
+	EmployeeID int
+	Name       string // nickname, else name
+	StartTime  string // HH:MM:SS
+	EndTime    string
+	BranchName *string
+}
+
+// ListTeamShifts returns the shifts of active employees with work_date in [from, to], ordered by date,
+// start time, name. Staff use it to see who works with them.
+func (s *Store) ListTeamShifts(ctx context.Context, from, to string) ([]TeamShift, error) {
+	rows, err := s.q.QueryContext(ctx, `select to_char(s.work_date, 'YYYY-MM-DD'), e.id, coalesce(nullif(trim(e.nickname), ''), e.name),
+			s.start_time::text, s.end_time::text, b.name
+		from shifts s
+		join employees e on e.id = s.employee_id and e.active
+		left join branches b on b.id = s.branch_id
+		where s.work_date between $1::date and $2::date
+		order by s.work_date, s.start_time, 3, e.id`, from, to)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	out := []TeamShift{}
+	for rows.Next() {
+		var t TeamShift
+		if err := rows.Scan(&t.WorkDate, &t.EmployeeID, &t.Name, &t.StartTime, &t.EndTime, &t.BranchName); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

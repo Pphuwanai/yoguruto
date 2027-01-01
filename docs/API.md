@@ -60,7 +60,7 @@ sliding). Errors for owner endpoints:
 | method & path | body / query | SQL |
 |---|---|---|
 | `POST /api/employee/activate` (no token needed) | `{pin, user_agent}` | `emp_activate(pin, user_agent)` → `{ok, token, employee:{id,name,nickname}}` |
-| `GET  /api/employee/me` | – | `emp_me(token)`; also `unseen_replies` (owner replies not yet seen) |
+| `GET  /api/employee/me` | – | `emp_me(token)`; also `unseen_replies` (owner replies not yet seen) and `days`: today and the next 2 days `[{date, team, leave}]`. `team` = that day's shifts of active staff `[{name (nickname else name), start_time, end_time, branch_name, me}]` (no money, no check-in status), `null` unless the caller has a shift that day; `leave` = the caller's own day off `{kind, note}` or `null` |
 | `POST /api/employee/check-in` | `{lat, lng, accuracy}` | `emp_check_in(token, lat, lng, accuracy)` |
 | `POST /api/employee/forgot` | `{date, time, reason}` | `emp_request_forgot(token, date, time, reason)` |
 | `GET  /api/employee/month?month=YYYY-MM-DD` | month optional | `emp_month(token, month)` |

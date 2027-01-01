@@ -2,7 +2,8 @@
 import { useRef, useState } from "react";
 import { ApiError, DeviceRevokedError, emp, errPayload, errText, getVapidKey } from "@/lib/api";
 import { b64uToBytes, bytesToB64u, dayLong, dm, dur, hm, isIOS, isStandalone, timeHM } from "@/lib/fmt";
-import type { Me, OutOfRange } from "@/lib/types";
+import type { Me, MyLeave, OutOfRange, TeamShift } from "@/lib/types";
+import { leaveLabel } from "@/lib/leave";
 import { Stamp, toast } from "@/lib/ui";
 
 interface Msg { kind: "bad" | "ok" | "warn"; node: React.ReactNode }
@@ -150,13 +151,67 @@ export default function Today({ me, now, reload }: { me: Me; now: number; reload
       <h1 className="today-date">{dayLong(me.today)}</h1>
       <p className="today-shift">
         {shift ? <>กะวันนี้ <strong>{hm(shift.start_time)}–{hm(shift.end_time)}</strong>{shift.branch_name && <><br />{shift.branch_name}</>}</>
+               : me.days?.[0]?.leave ? "วันนี้เป็นวันหยุดของคุณ ถ้าเจ้าของเรียกมาทำงาน เช็คอินได้ แล้วรอเจ้าของอนุมัติ"
                : "วันนี้ไม่มีกะ ถ้ามาทำงานเช็คอินได้ แล้วรอเจ้าของอนุมัติ"}
       </p>
       <div className="punch-area">{center}</div>
       {below}
       <div className="msg">{msgs.map((m, i) => <div key={i} className={`notice ${m.kind}`} role="alert">{m.node}</div>)}</div>
+      <Team me={me} />
       <PushRow me={me} on={pushOn} onEnable={enablePush} onTest={testPush} />
     </section>
+  );
+}
+
+/* ---------------- today and the next 2 days: my day off, or who works with me ---------------- */
+const DAY_LABELS = ["วันนี้", "พรุ่งนี้", "มะรืนนี้"];
+function Team({ me }: { me: Me }) {
+  // the API sends team = null for days the employee does not work, leave = null for days not off
+  const days = (me.days || [])
+    .map((d, i) => ({ key: d.date, label: DAY_LABELS[i] || "", date: d.date, rows: d.team, leave: d.leave }))
+    .filter((d) => d.rows || d.leave);
+  if (days.length === 0) return null;
+  return (
+    <div className="team">
+      {days.map((d) => d.leave
+        ? <LeaveDay key={d.key} id={`leave-${d.key}`} label={d.label} date={d.date} l={d.leave} />
+        : <TeamDay key={d.key} label={d.label} date={d.date} rows={d.rows!} />)}
+    </div>
+  );
+}
+
+function LeaveDay({ id, label, date, l }: { id: string; label: string; date: string; l: MyLeave }) {
+  return (
+    <div className="team-day" id={id}>
+      <div className="team-head"><b>{label}</b> <span className="muted">{dm(date)}</span></div>
+      <div className="leave-card"><span>วันหยุดของคุณ</span><span className="lc-what">{leaveLabel(l)}</span></div>
+    </div>
+  );
+}
+
+function TeamDay({ label, date, rows }: { label: string; date: string; rows: TeamShift[] }) {
+  // group by branch only when the day has more than one branch
+  const branches = [...new Set(rows.map((r) => r.branch_name || ""))];
+  const groups = branches.length > 1 ? branches.map((b) => [b, rows.filter((r) => (r.branch_name || "") === b)] as const) : [["", rows] as const];
+  return (
+    <div className="team-day">
+      <div className="team-head"><b>{label}</b> <span className="muted">{dm(date)}</span>
+        {rows.length > 0 && <span className="muted"> · {rows.length} คน</span>}
+        {branches.length === 1 && branches[0] && <span className="muted"> · {branches[0]}</span>}</div>
+      {groups.map(([b, list]) => (
+        <div key={b || "-"}>
+          {branches.length > 1 && <div className="team-branch">{b || "ไม่ระบุสาขา"}</div>}
+          <ul className="team-list">
+            {list.map((r, i) => (
+              <li key={i} className={r.me ? "is-me" : ""}>
+                <span className="t-name">{r.name}{r.me && <span className="t-me">คุณ</span>}</span>
+                <span className="t-time">{hm(r.start_time)}–{hm(r.end_time)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 

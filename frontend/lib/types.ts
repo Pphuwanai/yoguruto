@@ -22,7 +22,13 @@ export interface Me {
   requests: MeRequest[];
   push_enabled: boolean;
   unseen_replies: number;
+  /** today and the next 2 days. team is null unless the caller works that day; leave is null unless they are off */
+  days: MeDay[];
 }
+export interface MyLeave { kind: LeaveKind; note: string | null }
+export interface MeDay { date: string; team: TeamShift[] | null; leave: MyLeave | null }
+/** a coworker's shift as staff see it (the caller's own row has me: true) */
+export interface TeamShift { name: string; start_time: string; end_time: string; branch_name: string | null; me: boolean }
 export interface EmpMonth {
   month: string;
   summary: { days_worked: number; days_absent: number; days_pending: number; worked_min: number; reg_min: number; ot_min: number; late_days: number; late_min: number };

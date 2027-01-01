@@ -224,6 +224,55 @@ func (s *Server) empMe(ctx context.Context, _ *http.Request, token string) (any,
 	if err != nil {
 		return nil, err
 	}
+	// today and the next 2 days: who works (only on days the caller works themselves: names, times,
+	// branch; the caller is flagged "me") and the caller's own day off / leave.
+	const aheadDays = 2
+	lastS := schedule.FormatDate(schedule.AddDays(today, aheadDays))
+	team, err := s.st.ListTeamShifts(ctx, todayS, lastS)
+	if err != nil {
+		return nil, err
+	}
+	leaves, err := s.st.ListLeaves(ctx, todayS, lastS, &e.ID)
+	if err != nil {
+		return nil, err
+	}
+	type jTeam struct {
+		Name       string  `json:"name"`
+		StartTime  string  `json:"start_time"`
+		EndTime    string  `json:"end_time"`
+		BranchName *string `json:"branch_name"`
+		Me         bool    `json:"me"`
+	}
+	type jMyLeave struct {
+		Kind string  `json:"kind"`
+		Note *string `json:"note"`
+	}
+	type jDay struct {
+		Date  string    `json:"date"`
+		Team  []jTeam   `json:"team"`  // null unless the caller has a shift that day
+		Leave *jMyLeave `json:"leave"` // null unless the caller is off that day
+	}
+	byDay := map[string][]jTeam{}
+	mine := map[string]bool{}
+	for _, t := range team {
+		byDay[t.WorkDate] = append(byDay[t.WorkDate], jTeam{t.Name, hmS(t.StartTime), hmS(t.EndTime), t.BranchName, t.EmployeeID == e.ID})
+		if t.EmployeeID == e.ID {
+			mine[t.WorkDate] = true
+		}
+	}
+	myLeave := map[string]*jMyLeave{}
+	for _, l := range leaves {
+		myLeave[l.WorkDate] = &jMyLeave{l.Kind, l.Note}
+	}
+	days := make([]jDay, 0, aheadDays+1)
+	for n := 0; n <= aheadDays; n++ {
+		ds := schedule.FormatDate(schedule.AddDays(today, n))
+		d := jDay{Date: ds, Leave: myLeave[ds]}
+		if mine[ds] {
+			d.Team = byDay[ds]
+		}
+		days = append(days, d)
+	}
 	return map[string]any{
 		"ok": true, "now": ts(now), "today": todayS,
 		"employee": map[string]any{"id": e.ID, "name": e.Name, "nickname": e.Nickname, "emp_type": e.EmpType},
@@ -231,6 +280,7 @@ func (s *Server) empMe(ctx context.Context, _ *http.Request, token string) (any,
 			"standard_minutes": st.StandardMinutes, "shop_name": st.ShopName},
 		"branches": branches, "shift_today": shiftToday, "attendance_today": attToday,
 		"upcoming": upcoming, "requests": jr, "push_enabled": push, "unseen_replies": unseen,
+		"days": days,
 	}, nil
 }
 

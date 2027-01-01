@@ -55,6 +55,17 @@ body { min-height: 100dvh; }
   .leave-chips { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
   .msg { margin-top: 16px; }
   .msg .notice + .notice { margin-top: 8px; }
+  .team { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .team-day + .team-day { margin-top: 14px; }
+  .team-head { font-size: 15px; margin-bottom: 6px; }
+  .team-branch { font-size: 13px; color: var(--ink-soft); margin: 8px 0 4px; }
+  .team-empty { font-size: 14px; }
+  .team-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .team-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--paper); }
+  .team-list li.is-me { border-color: var(--ink); }
+  .t-name { font-weight: 500; }
+  .t-me { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ink); color: #fff; }
+  .t-time { font-family: var(--digits); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .push-row { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
 
   /* lists */
@@ -110,3 +121,8 @@ body { min-height: 100dvh; }
   .pin-input { font-family: var(--digits); font-size: 34px; text-align: center; letter-spacing: .5em; padding-left: .5em; font-weight: 600; }
   ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
   .share-glyph { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; }
+
+/* my day off / leave today or tomorrow (inside .team-day) */
+.leave-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px;
+  background: var(--honey-wash); border: 1px solid #ecd3a6; border-radius: var(--r-md); color: var(--ink); }
+.leave-card .lc-what { font-weight: 600; color: var(--honey); text-align: right; overflow-wrap: anywhere; }
